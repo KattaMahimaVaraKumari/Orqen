@@ -1,73 +1,183 @@
-import React from 'react'
-import { 
-  GitBranch, 
-  GitFork, 
-  MessageSquare, 
-  AlertCircle, 
-  MoreHorizontal, 
-  Check, 
-  Plus, 
-  MousePointer, 
-  Minus, 
-  Maximize2 
+import React, { useRef, useState } from 'react'
+import {
+  GitBranch,
+  GitFork,
+  MessageSquare,
+  AlertCircle,
+  MoreHorizontal,
+  Check,
+  Plus,
+  MousePointer,
+  Minus,
+  Maximize2,
 } from 'lucide-react'
 
-export default function WorkflowCanvas({ 
-  selectedStepId = 'step-2', 
+export default function WorkflowCanvas({
+  graph,
+  loading = false,
+  loadError = '',
+  saving = false,
+  saveError = '',
+  onRetryLoad,
+  onRetrySave,
+  onGraphChange,
+  selectedStepId,
   onSelectStep,
-  onAddStep
+  onAddStep,
 }) {
-  const steps = [
-    {
-      id: 'step-1',
-      badge: '01  ·  TRIGGER',
-      title: 'Deployment status',
-      detail: 'acme / storefront',
-      meta: 'Event received   ·   12 ms',
-      icon: GitBranch,
-      x: 36,
-      y: 190,
-      width: 248,
-    },
-    {
-      id: 'step-2',
-      badge: '02  ·  CONDITION',
-      title: 'Production failure?',
-      detail: 'deployment.environment == "prod"',
-      meta: 'Matched   ·   3 ms',
-      icon: GitFork,
-      x: 360,
-      y: 190,
-      width: 248,
-      selected: true,
-    },
-    {
-      id: 'step-3',
-      badge: '03  ·  ACTION',
-      title: 'Notify #engineering',
-      detail: 'Slack message with incident payload',
-      meta: 'Dispatched   ·   184 ms',
-      icon: MessageSquare,
-      x: 700,
-      y: 110,
-      width: 276,
-    },
-    {
-      id: 'step-4',
-      badge: '04  ·  ACTION',
-      title: 'Create Linear incident issue',
-      detail: 'Title: "Production Deploy Failed"',
-      meta: 'Created   ·   312 ms',
-      icon: AlertCircle,
-      x: 700,
-      y: 290,
-      width: 276,
-    },
-  ]
+  const [dragPosition, setDragPosition] = useState(null)
+  const dragRef = useRef(null)
+  const suppressClickRef = useRef(false)
+  const displayedGraph = dragPosition && graph
+    ? {
+      ...graph,
+      nodes: graph.nodes.map((node) => (
+        node.id === dragPosition.id
+          ? { ...node, position: { x: dragPosition.x, y: dragPosition.y } }
+          : node
+      )),
+    }
+    : graph
+  const nodes = displayedGraph?.nodes || []
+  const edges = displayedGraph?.edges || []
+  const steps = nodes.map((node, index) => {
+    const Icon = node.type === 'trigger'
+      ? GitBranch
+      : node.type === 'condition'
+        ? GitFork
+        : node.config.handler === 'mock.linear.createIssue'
+          ? AlertCircle
+          : MessageSquare
+    const defaultDetail = {
+      'step-1': 'acme / storefront',
+      'step-2': 'deployment.environment == "prod"',
+      'step-3': 'Slack message with incident payload',
+      'step-4': 'Title: "Production Deploy Failed"',
+    }[node.id]
+    const defaultMeta = {
+      'step-1': 'Event received   ·   12 ms',
+      'step-2': 'Matched   ·   3 ms',
+      'step-3': 'Dispatched   ·   184 ms',
+      'step-4': 'Created   ·   312 ms',
+    }[node.id]
+    const configDetail = node.type === 'condition'
+      ? `${node.config.field} ${node.config.operator} ${JSON.stringify(node.config.value)}`
+      : node.type === 'trigger'
+        ? node.config.event
+        : node.config.handler
+
+    return {
+      ...node,
+      badge: `${String(index + 1).padStart(2, '0')}  ·  ${node.type.toUpperCase()}`,
+      title: node.label,
+      detail: node.config.detail || defaultDetail || configDetail,
+      meta: defaultMeta || 'Configured',
+      icon: Icon,
+      width: node.type === 'action' ? 276 : 248,
+    }
+  })
+  const nodesById = new Map(steps.map((step) => [step.id, step]))
+  const conditionEdges = new Map()
+  for (const edge of edges) {
+    if (nodesById.get(edge.source)?.type === 'condition') {
+      conditionEdges.set(edge.source, [
+        ...(conditionEdges.get(edge.source) || []),
+        edge,
+      ])
+    }
+  }
+
+  const handlePointerDown = (event, step) => {
+    if (event.button !== 0 || !event.currentTarget.setPointerCapture) return
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragRef.current = {
+      pointerId: event.pointerId,
+      nodeId: step.id,
+      startX: event.clientX,
+      startY: event.clientY,
+      originX: step.position.x,
+      originY: step.position.y,
+      moved: false,
+    }
+  }
+
+  const handlePointerMove = (event) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const deltaX = event.clientX - drag.startX
+    const deltaY = event.clientY - drag.startY
+    if (!drag.moved && Math.abs(deltaX) + Math.abs(deltaY) < 4) return
+    drag.moved = true
+    setDragPosition({
+      id: drag.nodeId,
+      x: drag.originX + deltaX,
+      y: drag.originY + deltaY,
+    })
+  }
+
+  const handlePointerUp = (event) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (drag.moved) {
+      const position = {
+        x: drag.originX + event.clientX - drag.startX,
+        y: drag.originY + event.clientY - drag.startY,
+      }
+      onGraphChange?.({
+        ...graph,
+        nodes: graph.nodes.map((node) => (
+          node.id === drag.nodeId ? { ...node, position } : node
+        )),
+      })
+      suppressClickRef.current = true
+      setTimeout(() => {
+        suppressClickRef.current = false
+      }, 0)
+    }
+    setDragPosition(null)
+  }
+
+  const getEdgeGeometry = (edge) => {
+    const source = nodesById.get(edge.source)
+    const target = nodesById.get(edge.target)
+    if (!source || !target) return null
+    const startX = source.position.x + source.width
+    const endX = target.position.x
+    const endY = target.position.y + 65
+
+    if (source.type === 'trigger') {
+      return {
+        type: 'line',
+        x1: startX,
+        y1: source.position.y + 65,
+        x2: endX,
+        y2: endY,
+      }
+    }
+
+    const outgoing = [...(conditionEdges.get(source.id) || [])]
+      .sort((left, right) => (
+        nodesById.get(left.target).position.y - nodesById.get(right.target).position.y
+      ))
+    const edgeIndex = outgoing.findIndex((candidate) => candidate.id === edge.id)
+    const startY = source.position.y + 65 + ((edgeIndex - (outgoing.length - 1) / 2) * 40)
+    const curve = 47
+    return {
+      type: 'path',
+      startX,
+      startY,
+      controlStartX: startX + curve,
+      controlEndX: endX - curve,
+      endX,
+      endY,
+      dashed: edge.sourceHandle === 'otherwise',
+    }
+  }
 
   return (
     <div className="relative w-full h-full figma-canvas-grid overflow-auto select-none">
-      
+
       {/* Top Right Canvas Legend */}
       <div className="absolute top-5 right-7 z-10 text-right pointer-events-none">
         <div className="text-[10px] font-bold tracking-wider text-[#747f70] uppercase">
@@ -78,74 +188,130 @@ export default function WorkflowCanvas({
         </div>
       </div>
 
+      {saving && (
+        <div role="status" className="absolute top-[62px] right-7 z-20 rounded border border-[#d8e0d0] bg-[#fdfffc] px-2 py-1 text-[10px] font-mono text-[#576558] shadow-sm">
+          Saving graph...
+        </div>
+      )}
+      {saveError && (
+        <div role="alert" className="absolute top-[62px] right-7 z-20 flex items-center gap-2 rounded border border-[#e3e7df] bg-[#fdfffc] px-2 py-1 text-[10px] font-mono text-[#a8423f] shadow-sm">
+          {saveError}
+          {onRetrySave && (
+            <button type="button" onClick={onRetrySave} className="font-medium text-[#365a43] hover:underline">
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+      {(loading || loadError) && (
+        <div className="absolute top-[82px] left-5 z-20 rounded-lg border border-[#d8e0d0] bg-[#fdfffc] px-3 py-2 text-xs text-[#576558] shadow-sm">
+          {loading ? (
+            <span role="status">Loading workflow graph...</span>
+          ) : (
+            <div className="flex items-center gap-3">
+              <span role="alert">{loadError}</span>
+              {onRetryLoad && (
+                <button
+                  type="button"
+                  onClick={onRetryLoad}
+                  className="font-medium text-[#365a43] hover:underline"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Primary SVG Connectors Layer */}
       <svg className="absolute inset-0 w-[1050px] h-[520px] pointer-events-none z-0">
         <defs>
-          <marker 
-            id="arrowhead" 
-            viewBox="0 0 10 10" 
-            refX="6" 
-            refY="5" 
-            markerWidth="6" 
-            markerHeight="6" 
+          <marker
+            id="arrowhead"
+            viewBox="0 0 10 10"
+            refX="6"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
             orient="auto"
           >
             <path d="M 0 1 L 7 5 L 0 9 z" fill="#648453" />
           </marker>
-          <marker 
-            id="arrowhead-dotted" 
-            viewBox="0 0 10 10" 
-            refX="6" 
-            refY="5" 
-            markerWidth="6" 
-            markerHeight="6" 
+          <marker
+            id="arrowhead-dotted"
+            viewBox="0 0 10 10"
+            refX="6"
+            refY="5"
+            markerWidth="6"
+            markerHeight="6"
             orient="auto"
           >
             <path d="M 0 1 L 7 5 L 0 9 z" fill="#c9d2c2" />
           </marker>
         </defs>
 
-        {/* Step 1 to Step 2 (Horizontal connection line) */}
-        <line 
-          x1="284" 
-          y1="255" 
-          x2="360" 
-          y2="255" 
-          stroke="#c9d2c2" 
-          strokeWidth="2" 
-          strokeDasharray="4 4" 
-          markerEnd="url(#arrowhead-dotted)" 
-        />
-
-        {/* Step 2 to Step 3 (Upper branch - Match) */}
-        <path 
-          d="M 608 235 C 655 235, 655 175, 700 175" 
-          fill="none" 
-          stroke="#648453" 
-          strokeWidth="2" 
-          markerEnd="url(#arrowhead)" 
-        />
-
-        {/* Step 2 to Step 4 (Lower branch - Match) */}
-        <path 
-          d="M 608 275 C 655 275, 655 355, 700 355" 
-          fill="none" 
-          stroke="#648453" 
-          strokeWidth="2" 
-          markerEnd="url(#arrowhead)" 
-        />
+        {edges.map((edge) => {
+          const geometry = getEdgeGeometry(edge)
+          if (!geometry) return null
+          if (geometry.type === 'line') {
+            return (
+              <line
+                key={edge.id}
+                x1={geometry.x1}
+                y1={geometry.y1}
+                x2={geometry.x2}
+                y2={geometry.y2}
+                stroke="#c9d2c2"
+                strokeWidth="2"
+                strokeDasharray="4 4"
+                markerEnd="url(#arrowhead-dotted)"
+              />
+            )
+          }
+          return (
+            <path
+              key={edge.id}
+              d={`M ${geometry.startX} ${geometry.startY} C ${geometry.controlStartX} ${geometry.startY}, ${geometry.controlEndX} ${geometry.endY}, ${geometry.endX} ${geometry.endY}`}
+              fill="none"
+              stroke={geometry.dashed ? '#c9d2c2' : '#648453'}
+              strokeWidth="2"
+              strokeDasharray={geometry.dashed ? '4 4' : undefined}
+              markerEnd={`url(#${geometry.dashed ? 'arrowhead-dotted' : 'arrowhead'})`}
+            />
+          )
+        })}
       </svg>
 
       {/* Branch Match Labels */}
-      <div className="absolute left-[635px] top-[190px] z-10 px-2 py-0.5 rounded bg-[#f1f4ee] border border-[#d8e0d0] text-[10px] font-mono font-medium text-[#365a43] shadow-xs">
-        match
-      </div>
-      <div className="absolute left-[380px] top-[355px] z-10 px-2.5 py-1 rounded bg-[#fdfffc] border border-[#e3e7df] text-[10px] font-mono text-[#747f70] shadow-xs">
-        Otherwise, stop
-      </div>
+      {steps.filter((step) => step.type === 'condition').map((condition) => {
+        const outgoing = conditionEdges.get(condition.id) || []
+        const hasMatch = outgoing.some((edge) => edge.sourceHandle === 'match')
+        const hasOtherwise = outgoing.some((edge) => edge.sourceHandle === 'otherwise')
+        return (
+          <React.Fragment key={`labels-${condition.id}`}>
+            {hasMatch && (
+              <div
+                className="absolute z-10 px-2 py-0.5 rounded bg-[#f1f4ee] border border-[#d8e0d0] text-[10px] font-mono font-medium text-[#365a43] shadow-xs"
+                style={{ left: `${condition.position.x + 275}px`, top: `${condition.position.y}px` }}
+              >
+                match
+              </div>
+            )}
+            {!hasOtherwise && (
+              <div
+                className="absolute z-10 px-2.5 py-1 rounded bg-[#fdfffc] border border-[#e3e7df] text-[10px] font-mono text-[#747f70] shadow-xs"
+                style={{ left: `${condition.position.x + 20}px`, top: `${condition.position.y + 165}px` }}
+              >
+                Otherwise, stop
+              </div>
+            )}
+          </React.Fragment>
+        )
+      })}
 
       {/* Insert step button on branch */}
-      <button 
+      <button
         onClick={onAddStep}
         className="absolute left-[308px] top-[242px] z-20 w-6 h-6 rounded-full bg-[#fdfffc] border border-[#c9d2c2] hover:border-[#365a43] hover:text-[#365a43] text-[#747f70] flex items-center justify-center shadow-sm transition cursor-pointer"
         title="Insert workflow step"
@@ -154,17 +320,30 @@ export default function WorkflowCanvas({
       </button>
 
       {/* 4 Interactive Workflow Node Cards */}
-      {steps.map((st) => {
-        const Icon = st.icon
-        const isSelected = selectedStepId === st.id
+      {!loading && !loadError && steps.map((step) => {
+        const Icon = step.icon
+        const isSelected = selectedStepId === step.id
         return (
           <div
-            key={st.id}
-            onClick={() => onSelectStep(st)}
-            style={{ 
-              left: `${st.x}px`, 
-              top: `${st.y}px`, 
-              width: `${st.width}px` 
+            key={step.id}
+            onClick={() => {
+              if (suppressClickRef.current) {
+                suppressClickRef.current = false
+                return
+              }
+              onSelectStep?.(step)
+            }}
+            onPointerDown={(event) => handlePointerDown(event, step)}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={() => {
+              dragRef.current = null
+              setDragPosition(null)
+            }}
+            style={{
+              left: `${step.position.x}px`,
+              top: `${step.position.y}px`,
+              width: `${step.width}px`,
             }}
             className={`absolute z-10 rounded-[10px] bg-[#fdfffc] p-4 transition-all duration-150 cursor-pointer shadow-[0_5px_14px_rgba(30,46,26,0.06)] select-none ${
               isSelected
@@ -180,10 +359,10 @@ export default function WorkflowCanvas({
                 </div>
                 <div>
                   <div className="text-[10px] font-medium text-[#747f70] tracking-wide">
-                    {st.badge}
+                    {step.badge}
                   </div>
                   <div className="text-[13px] font-semibold text-[#252e29] leading-tight">
-                    {st.title}
+                    {step.title}
                   </div>
                 </div>
               </div>
@@ -192,13 +371,13 @@ export default function WorkflowCanvas({
 
             {/* Step Detail */}
             <div className="text-xs text-[#576558] font-mono mb-3 truncate">
-              {st.detail}
+              {step.detail}
             </div>
 
             {/* Card Divider & Meta */}
             <div className="pt-2.5 border-t border-[#e3e7df] flex items-center gap-1.5 text-[11px] font-mono text-[#576558]">
               <Check className="w-3.5 h-3.5 text-[#365a43]" />
-              <span>{st.meta}</span>
+              <span>{step.meta}</span>
             </div>
           </div>
         )

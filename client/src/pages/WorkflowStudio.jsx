@@ -1,25 +1,163 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import WorkflowHeader from '../components/WorkflowHeader'
 import EditorToolbar from '../components/EditorToolbar'
 import WorkflowCanvas from '../components/WorkflowCanvas'
 import { IntentCapsule } from '../components/IntentCapsule'
 import StepConfiguration from '../components/StepConfiguration'
 import ExecutionMonitor from '../components/ExecutionMonitor'
+import { getWorkflowGraph, saveWorkflowGraph } from '../services/workflowApi'
+
+function getInspectorStep(graph) {
+  const condition = graph.nodes.find((node) => node.type === 'condition')
+  const node = condition || graph.nodes[0]
+  if (!node) return null
+
+  return {
+    ...node,
+    title: node.label,
+    badge: `${String(graph.nodes.indexOf(node) + 1).padStart(2, '0')}  ·  ${node.type.toUpperCase()}`,
+    description: node.type === 'condition'
+      ? 'Continue only when the rules below match.'
+      : '',
+    detail: node.config.detail || '',
+  }
+}
 
 export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
+  const workflowId = workflow?.id
+  const [graph, setGraph] = useState(null)
+  const [graphLoading, setGraphLoading] = useState(Boolean(workflowId))
+  const [graphLoadError, setGraphLoadError] = useState('')
+  const [graphSaving, setGraphSaving] = useState(false)
+  const [graphSaveError, setGraphSaveError] = useState('')
+  const graphRef = useRef(null)
+  const graphLoadVersionRef = useRef(0)
+  const graphVersionRef = useRef(0)
+  const savedGraphVersionRef = useRef(0)
+  const saveQueueRef = useRef(Promise.resolve())
+  const mountedRef = useRef(true)
   const [activeTab, setActiveTab] = useState('editor')
-  const [selectedStep, setSelectedStep] = useState({
-    id: 'step-2',
-    badge: '02  ·  CONDITION',
-    title: 'Production failure?',
-    description: 'Continue only when the rules below match.',
-    detail: 'deployment.environment == "prod"',
-  })
+  const [selectedStep, setSelectedStep] = useState(null)
   const [showInspector, setShowInspector] = useState(true)
   const [notification, setNotification] = useState(null)
   const [intentEditorOpen, setIntentEditorOpen] = useState(false)
   const [intentDraft, setIntentDraft] = useState('')
   const [savingIntent, setSavingIntent] = useState(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const requestVersion = ++graphLoadVersionRef.current
+    graphRef.current = null
+    setGraph(null)
+    setGraphLoadError('')
+    setGraphSaveError('')
+    setGraphLoading(Boolean(workflowId))
+    graphVersionRef.current = 0
+    savedGraphVersionRef.current = 0
+
+    if (!workflowId) {
+      setGraphLoading(false)
+      setGraphLoadError('Save this workflow before editing its graph.')
+      setSelectedStep(null)
+      return () => {
+        active = false
+      }
+    }
+
+    getWorkflowGraph(workflowId)
+      .then((data) => {
+        if (!active || requestVersion !== graphLoadVersionRef.current) return
+        graphRef.current = data.graph
+        setGraph(data.graph)
+        setSelectedStep(getInspectorStep(data.graph))
+        setGraphLoadError('')
+      })
+      .catch((error) => {
+        if (active && requestVersion === graphLoadVersionRef.current) {
+          setGraphLoadError(error.message || 'Could not load workflow graph.')
+        }
+      })
+      .finally(() => {
+        if (active && requestVersion === graphLoadVersionRef.current) {
+          setGraphLoading(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [workflowId])
+
+  const handleGraphChange = (nextGraph) => {
+    if (!workflowId) return
+    graphRef.current = nextGraph
+    setGraph(nextGraph)
+    setGraphSaveError('')
+    const version = ++graphVersionRef.current
+
+    saveQueueRef.current = saveQueueRef.current.then(async () => {
+        if (version <= savedGraphVersionRef.current) return
+        const graphToSave = graphRef.current
+        const versionToSave = graphVersionRef.current
+        if (!graphToSave) return
+        if (mountedRef.current) setGraphSaving(true)
+
+        try {
+          const data = await saveWorkflowGraph(workflowId, graphToSave)
+          savedGraphVersionRef.current = versionToSave
+          if (mountedRef.current && versionToSave === graphVersionRef.current) {
+            graphRef.current = data.graph
+            setGraph(data.graph)
+            setGraphSaveError('')
+          }
+        } catch (error) {
+          if (mountedRef.current) {
+            setGraphSaveError(error.message || 'Could not save workflow graph.')
+          }
+        } finally {
+          if (mountedRef.current) setGraphSaving(false)
+        }
+      })
+      .catch((error) => {
+        if (mountedRef.current) {
+          setGraphSaving(false)
+          setGraphSaveError(error.message || 'Could not save workflow graph.')
+        }
+      })
+  }
+
+  const handleRetryGraphLoad = () => {
+    if (!workflowId) return
+    const requestVersion = ++graphLoadVersionRef.current
+    setGraph(null)
+    graphRef.current = null
+    setGraphLoadError('')
+    setGraphLoading(true)
+    getWorkflowGraph(workflowId)
+      .then((data) => {
+        if (!mountedRef.current || requestVersion !== graphLoadVersionRef.current) return
+        graphRef.current = data.graph
+        setGraph(data.graph)
+        setSelectedStep(getInspectorStep(data.graph))
+      })
+      .catch((error) => {
+        if (mountedRef.current && requestVersion === graphLoadVersionRef.current) {
+          setGraphLoadError(error.message || 'Could not load workflow graph.')
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current && requestVersion === graphLoadVersionRef.current) {
+          setGraphLoading(false)
+        }
+      })
+  }
 
   const showToast = (msg) => {
     setNotification(msg)
@@ -172,9 +310,26 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
 
             {/* Interactive Flowchart Graph Canvas */}
             <WorkflowCanvas 
+              graph={graph}
+              loading={graphLoading}
+              loadError={graphLoadError}
+              saving={graphSaving}
+              saveError={graphSaveError}
+              onRetryLoad={handleRetryGraphLoad}
+              onRetrySave={() => {
+                if (graphRef.current) handleGraphChange(graphRef.current)
+              }}
+              onGraphChange={handleGraphChange}
               selectedStepId={selectedStep?.id}
               onSelectStep={(step) => {
-                setSelectedStep(step)
+                setSelectedStep({
+                  ...step,
+                  title: step.label,
+                  description: step.type === 'condition'
+                    ? 'Continue only when the rules below match.'
+                    : '',
+                  detail: step.config.detail || '',
+                })
                 setShowInspector(true)
               }}
               onAddStep={() => {

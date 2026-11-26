@@ -40,6 +40,17 @@ export function updateWorkflow(id, payload) {
   })
 }
 
+export function getWorkflowGraph(id) {
+  return request(`/api/workflows/${encodeURIComponent(id)}/graph`)
+}
+
+export function saveWorkflowGraph(id, graph) {
+  return request(`/api/workflows/${encodeURIComponent(id)}/graph`, {
+    method: 'PUT',
+    body: JSON.stringify(graph),
+  })
+}
+
 export function toStudioWorkflow(workflow) {
   return {
     id: workflow.id,
