@@ -1,0 +1,35 @@
+import express from 'express';
+import cors from 'cors';
+import healthRoutes from './routes/health.routes.js';
+import { notFound, errorHandler } from './middleware/errorHandler.js';
+
+const app = express();
+
+// CORS configuration (allow Vite dev client)
+const allowedOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
+app.use(cors({
+  origin: allowedOrigin,
+  credentials: true,
+}));
+
+// Body parsing middleware
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Primary API Routes
+app.use('/api/health', healthRoutes);
+
+// Root fallback informational message
+app.get('/', (req, res) => {
+  res.json({
+    service: 'Orqen API Server',
+    tagline: 'Your intent. Orchestrated.',
+    healthCheck: '/api/health',
+  });
+});
+
+// 404 Not Found & Error handling
+app.use(notFound);
+app.use(errorHandler);
+
+export default app;
