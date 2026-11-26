@@ -7,8 +7,21 @@ import RunsPage from './pages/RunsPage'
 import ConnectionsPage from './pages/ConnectionsPage'
 import TemplatesPage from './pages/TemplatesPage'
 import SettingsPage from './pages/SettingsPage'
+import {
+  listWorkflows,
+  createWorkflow,
+  updateWorkflow,
+  toStudioWorkflow,
+  sortWorkflows,
+} from './services/workflowApi'
 
 const VALID_PAGES = ['studio', 'overview', 'workflows', 'runs', 'connections', 'templates', 'settings']
+
+const EMPTY_STUDIO = {
+  title: 'Deployment guardian',
+  status: 'Draft',
+  intentText: 'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.',
+}
 
 function getPageFromUrl() {
   const path = window.location.pathname.replace(/^\/+/, '').split('/')[0]
@@ -23,40 +36,157 @@ function getPageFromUrl() {
   return 'studio'
 }
 
+function getWorkflowIdFromUrl() {
+  return new URLSearchParams(window.location.search).get('workflowId')
+}
+
 export default function App() {
   const [currentPage, setCurrentPage] = useState(getPageFromUrl)
-  const [currentWorkflow, setCurrentWorkflow] = useState({
-    title: 'Deployment guardian',
-    status: 'Draft',
-    intentText: 'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.'
-  })
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState(getWorkflowIdFromUrl)
+  const [draftWorkflow, setDraftWorkflow] = useState(EMPTY_STUDIO)
+  const [workflows, setWorkflows] = useState([])
+  const [workflowsLoading, setWorkflowsLoading] = useState(true)
+  const [workflowsError, setWorkflowsError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedWorkflowId)
+  const currentWorkflow = selectedWorkflow ? toStudioWorkflow(selectedWorkflow) : draftWorkflow
 
   // Synchronize browser history and popstate for back/forward buttons
   useEffect(() => {
     const handlePopState = () => {
       setCurrentPage(getPageFromUrl())
+      const requestedId = getWorkflowIdFromUrl()
+      const fallback = workflows.find((workflow) => workflow.name === 'Deployment guardian') || workflows[0]
+      setSelectedWorkflowId(
+        workflows.some((workflow) => workflow.id === requestedId)
+          ? requestedId
+          : fallback?.id || null
+      )
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
+  }, [workflows])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadWorkflows() {
+      try {
+        const data = await listWorkflows()
+        if (cancelled) return
+        const nextWorkflows = data.workflows || []
+        setWorkflows(nextWorkflows)
+        setWorkflowsError('')
+        setSelectedWorkflowId((currentId) => {
+          if (nextWorkflows.some((workflow) => workflow.id === currentId)) return currentId
+          const fallback = nextWorkflows.find((workflow) => workflow.name === 'Deployment guardian') || nextWorkflows[0]
+          return fallback?.id || null
+        })
+      } catch (err) {
+        if (!cancelled) {
+          setWorkflowsError(err.message || 'Could not load workflows')
+        }
+      } finally {
+        if (!cancelled) setWorkflowsLoading(false)
+      }
+    }
+
+    loadWorkflows()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
-  const navigateTo = (pageId) => {
+  const navigateTo = (pageId, workflowId = selectedWorkflowId) => {
     setCurrentPage(pageId)
     const newPath = pageId === 'studio' ? '/' : `/${pageId}`
-    if (window.location.pathname !== newPath) {
-      window.history.pushState({ page: pageId }, '', newPath)
+    const newUrl = pageId === 'studio' && workflowId
+      ? `${newPath}?workflowId=${encodeURIComponent(workflowId)}`
+      : newPath
+    if (`${window.location.pathname}${window.location.search}` !== newUrl) {
+      window.history.pushState({ page: pageId, workflowId }, '', newUrl)
     }
   }
 
   const handleOpenStudioWithWorkflow = (wf) => {
-    if (wf) {
-      setCurrentWorkflow({
+    if (wf?.id) {
+      setSelectedWorkflowId(wf.id)
+      navigateTo('studio', wf.id)
+    } else if (wf && (wf.name || wf.title)) {
+      setSelectedWorkflowId(null)
+      const draft = {
         title: wf.name || wf.title || 'Custom Workflow',
         status: wf.status || 'Draft',
-        intentText: wf.description || currentWorkflow.intentText
-      })
+        intentText: wf.intentText || wf.description || '',
+        description: wf.description || '',
+        trigger: wf.trigger || 'Manual',
+        steps: wf.steps ?? 4,
+        executions: wf.executions ?? 0,
+        lastRun: wf.lastRun || 'Never',
+        lastRunState: wf.lastRunState || 'success',
+      }
+      setDraftWorkflow(draft)
+      navigateTo('studio', null)
+    } else {
+      navigateTo('studio')
     }
-    navigateTo('studio')
+  }
+
+  const rememberWorkflow = (workflow) => {
+    setWorkflows((prev) => sortWorkflows([
+      workflow,
+      ...prev.filter((item) => item.id !== workflow.id),
+    ]))
+    setSelectedWorkflowId(workflow.id)
+  }
+
+  const handleCreateWorkflow = async () => {
+    if (creating) return
+    setCreating(true)
+    setWorkflowsError('')
+    try {
+      const data = await createWorkflow({
+        name: 'Untitled workflow',
+        description: '',
+        intentText: '',
+        trigger: 'Manual',
+        status: 'Draft',
+        steps: 4,
+        executions: 0,
+        lastRun: 'Never',
+        lastRunState: 'success',
+      })
+      rememberWorkflow(data.workflow)
+      navigateTo('studio', data.workflow.id)
+    } catch (err) {
+      setWorkflowsError(err.message || 'Could not create workflow')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const handlePersistWorkflow = async (patch) => {
+    if (selectedWorkflowId) {
+      const data = await updateWorkflow(selectedWorkflowId, patch)
+      rememberWorkflow(data.workflow)
+      return data.workflow
+    }
+
+    const base = draftWorkflow || EMPTY_STUDIO
+    const data = await createWorkflow({
+      name: base.title || 'Untitled workflow',
+      description: base.description || '',
+      intentText: patch.intentText ?? base.intentText ?? '',
+      trigger: base.trigger || 'Manual',
+      status: patch.status ?? base.status ?? 'Draft',
+      steps: base.steps ?? 4,
+      executions: base.executions ?? 0,
+      lastRun: base.lastRun || 'Never',
+      lastRunState: base.lastRunState || 'success',
+    })
+    rememberWorkflow(data.workflow)
+    navigateTo('studio', data.workflow.id)
+    return data.workflow
   }
 
   return (
@@ -72,20 +202,28 @@ export default function App() {
         {currentPage === 'studio' && (
           <WorkflowStudio 
             workflow={currentWorkflow}
-            onUpdateWorkflow={setCurrentWorkflow}
+            onPersistWorkflow={handlePersistWorkflow}
           />
         )}
 
         {currentPage === 'overview' && (
           <OverviewPage 
-            onOpenStudio={() => handleOpenStudioWithWorkflow()}
+            workflows={workflows}
+            loading={workflowsLoading}
+            error={workflowsError}
+            onOpenStudio={handleOpenStudioWithWorkflow}
+            onCreateWorkflow={handleCreateWorkflow}
             onNavigate={navigateTo}
           />
         )}
 
         {currentPage === 'workflows' && (
           <WorkflowsPage 
+            workflows={workflows}
+            loading={workflowsLoading}
+            error={workflowsError}
             onOpenStudio={handleOpenStudioWithWorkflow}
+            onCreateWorkflow={handleCreateWorkflow}
           />
         )}
 

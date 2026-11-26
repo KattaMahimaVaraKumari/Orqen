@@ -6,7 +6,7 @@ import { IntentCapsule } from '../components/IntentCapsule'
 import StepConfiguration from '../components/StepConfiguration'
 import ExecutionMonitor from '../components/ExecutionMonitor'
 
-export default function WorkflowStudio({ workflow, onUpdateWorkflow }) {
+export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const [activeTab, setActiveTab] = useState('editor')
   const [selectedStep, setSelectedStep] = useState({
     id: 'step-2',
@@ -17,6 +17,9 @@ export default function WorkflowStudio({ workflow, onUpdateWorkflow }) {
   })
   const [showInspector, setShowInspector] = useState(true)
   const [notification, setNotification] = useState(null)
+  const [intentEditorOpen, setIntentEditorOpen] = useState(false)
+  const [intentDraft, setIntentDraft] = useState('')
+  const [savingIntent, setSavingIntent] = useState(false)
 
   const showToast = (msg) => {
     setNotification(msg)
@@ -46,9 +49,36 @@ export default function WorkflowStudio({ workflow, onUpdateWorkflow }) {
     prompt("Workflow DAG JSON Definition (Read-only):", def)
   }
 
-  const handlePublish = () => {
-    onUpdateWorkflow?.(prev => ({ ...prev, status: 'Active' }))
-    showToast(`Published "${workflow?.title || 'Workflow'}" to active runtime!`)
+  const handlePublish = async () => {
+    if (!onPersistWorkflow) {
+      showToast('Workflow persistence is unavailable.')
+      return
+    }
+    try {
+      await onPersistWorkflow({ status: 'Active' })
+      showToast(`Published "${workflow?.title || 'Workflow'}" to active runtime!`)
+    } catch (err) {
+      showToast(`Could not publish workflow: ${err.message}`)
+    }
+  }
+
+  const handleSaveIntent = async (event) => {
+    event.preventDefault()
+    if (!onPersistWorkflow) {
+      showToast('Workflow persistence is unavailable.')
+      return
+    }
+
+    setSavingIntent(true)
+    try {
+      await onPersistWorkflow({ intentText: intentDraft })
+      setIntentEditorOpen(false)
+      showToast('Workflow intent updated successfully!')
+    } catch (err) {
+      showToast(`Could not save intent: ${err.message}`)
+    } finally {
+      setSavingIntent(false)
+    }
   }
 
   return (
@@ -57,6 +87,53 @@ export default function WorkflowStudio({ workflow, onUpdateWorkflow }) {
       {notification && (
         <div className="absolute top-4 right-4 z-50 px-4 py-2.5 rounded-lg bg-[#365a43] text-white text-xs font-medium shadow-[0_4px_16px_rgba(54,90,67,0.3)] animate-fade-in flex items-center gap-2">
           <span>{notification}</span>
+        </div>
+      )}
+
+      {intentEditorOpen && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#252e29]/20 p-5">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="intent-editor-title"
+            onSubmit={handleSaveIntent}
+            className="w-full max-w-xl rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.16)]"
+          >
+            <h2 id="intent-editor-title" className="text-sm font-semibold text-[#252e29]">
+              Edit workflow intent
+            </h2>
+            <p className="mt-1 text-xs text-[#576558]">
+              Describe the outcome this workflow should orchestrate.
+            </p>
+            <label htmlFor="intent-editor-text" className="mt-4 block text-xs font-medium text-[#576558]">
+              Natural-language intent
+            </label>
+            <textarea
+              autoFocus
+              id="intent-editor-text"
+              value={intentDraft}
+              onChange={(event) => setIntentDraft(event.target.value)}
+              rows={5}
+              className="mt-2 w-full resize-y rounded-lg border border-[#d8e0d0] bg-white p-3 text-xs leading-relaxed text-[#252e29] focus:border-[#365a43] focus:outline-none"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIntentEditorOpen(false)}
+                disabled={savingIntent}
+                className="rounded-[7px] border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee] disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingIntent}
+                className="rounded-[7px] bg-[#365a43] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#2b4935] disabled:opacity-60"
+              >
+                {savingIntent ? 'Saving...' : 'Save intent'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
@@ -88,11 +165,8 @@ export default function WorkflowStudio({ workflow, onUpdateWorkflow }) {
             <IntentCapsule 
               intentText={workflow?.intentText}
               onEditIntent={() => {
-                const updated = prompt("Edit natural-language workflow intent:", workflow?.intentText || "")
-                if (updated && onUpdateWorkflow) {
-                  onUpdateWorkflow(prev => ({ ...prev, intentText: updated }))
-                  showToast("Workflow intent updated successfully!")
-                }
+                setIntentDraft(workflow?.intentText || '')
+                setIntentEditorOpen(true)
               }}
             />
 

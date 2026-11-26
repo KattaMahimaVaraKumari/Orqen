@@ -1,0 +1,192 @@
+import Workflow from '../models/workflow.model.js';
+import { getDatabaseStatus } from '../config/db.js';
+
+const STATUSES = ['Active', 'Draft', 'Paused'];
+const RUN_STATES = ['success', 'failed'];
+
+function toWorkflowResponse(doc) {
+  return {
+    id: doc._id.toString(),
+    name: doc.name,
+    description: doc.description || '',
+    intentText: doc.intentText || '',
+    trigger: doc.trigger || 'Manual',
+    status: doc.status,
+    steps: doc.steps,
+    executions: doc.executions,
+    lastRun: doc.lastRun,
+    lastRunState: doc.lastRunState,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
+
+function fail(res, next, statusCode, message) {
+  res.status(statusCode);
+  next(new Error(message));
+}
+
+function ensureDatabase(res, next) {
+  if (getDatabaseStatus() !== 'connected') {
+    fail(res, next, 503, 'Database is unavailable');
+    return false;
+  }
+  return true;
+}
+
+function isValidId(id) {
+  return /^[a-f\d]{24}$/i.test(id);
+}
+
+function readString(value, field, { required = false, max = 500 } = {}) {
+  if (value === undefined) {
+    if (required) {
+      return { error: `${field} is required` };
+    }
+    return { skip: true };
+  }
+  if (typeof value !== 'string') {
+    return { error: `${field} must be a string` };
+  }
+  const trimmed = value.trim();
+  if (required && !trimmed) {
+    return { error: `${field} is required` };
+  }
+  if (trimmed.length > max) {
+    return { error: `${field} must be ${max} characters or fewer` };
+  }
+  return { value: trimmed };
+}
+
+function readCount(value, field) {
+  if (value === undefined) {
+    return { skip: true };
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    return { error: `${field} must be a number of 0 or more` };
+  }
+  return { value };
+}
+
+function pickWorkflowFields(body, { requireName = false } = {}) {
+  const updates = {};
+  const checks = [
+    ['name', readString(body.name, 'name', { required: requireName || body.name !== undefined, max: 120 })],
+    ['description', readString(body.description, 'description', { max: 500 })],
+    ['intentText', readString(body.intentText, 'intentText', { max: 1000 })],
+    ['trigger', readString(body.trigger, 'trigger', { max: 200 })],
+    ['lastRun', readString(body.lastRun, 'lastRun', { max: 80 })],
+    ['steps', readCount(body.steps, 'steps')],
+    ['executions', readCount(body.executions, 'executions')],
+  ];
+
+  for (const [field, result] of checks) {
+    if (result.error) {
+      return { error: result.error };
+    }
+    if (!result.skip) {
+      updates[field] = result.value;
+    }
+  }
+
+  if (body.status !== undefined) {
+    if (!STATUSES.includes(body.status)) {
+      return { error: 'status must be Active, Draft, or Paused' };
+    }
+    updates.status = body.status;
+  }
+
+  if (body.lastRunState !== undefined) {
+    if (!RUN_STATES.includes(body.lastRunState)) {
+      return { error: 'lastRunState must be success or failed' };
+    }
+    updates.lastRunState = body.lastRunState;
+  }
+
+  return { updates };
+}
+
+export async function listWorkflows(req, res, next) {
+  try {
+    if (!ensureDatabase(res, next)) return;
+    const workflows = await Workflow.find().sort({ updatedAt: -1, _id: 1 });
+    res.status(200).json({
+      success: true,
+      workflows: workflows.map(toWorkflowResponse),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getWorkflow(req, res, next) {
+  try {
+    if (!ensureDatabase(res, next)) return;
+    if (!isValidId(req.params.id)) {
+      return fail(res, next, 400, 'Invalid workflow id');
+    }
+    const workflow = await Workflow.findById(req.params.id);
+    if (!workflow) {
+      return fail(res, next, 404, 'Workflow not found');
+    }
+    res.status(200).json({ success: true, workflow: toWorkflowResponse(workflow) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createWorkflow(req, res, next) {
+  try {
+    if (!ensureDatabase(res, next)) return;
+    const { error, updates } = pickWorkflowFields(req.body || {}, { requireName: true });
+    if (error) {
+      return fail(res, next, 400, error);
+    }
+    const workflow = await Workflow.create(updates);
+    res.status(201).json({ success: true, workflow: toWorkflowResponse(workflow) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateWorkflow(req, res, next) {
+  try {
+    if (!ensureDatabase(res, next)) return;
+    if (!isValidId(req.params.id)) {
+      return fail(res, next, 400, 'Invalid workflow id');
+    }
+    const { error, updates } = pickWorkflowFields(req.body || {});
+    if (error) {
+      return fail(res, next, 400, error);
+    }
+    if (Object.keys(updates).length === 0) {
+      return fail(res, next, 400, 'No workflow fields to update');
+    }
+    const workflow = await Workflow.findByIdAndUpdate(req.params.id, updates, {
+      new: true,
+      runValidators: true,
+    });
+    if (!workflow) {
+      return fail(res, next, 404, 'Workflow not found');
+    }
+    res.status(200).json({ success: true, workflow: toWorkflowResponse(workflow) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteWorkflow(req, res, next) {
+  try {
+    if (!ensureDatabase(res, next)) return;
+    if (!isValidId(req.params.id)) {
+      return fail(res, next, 400, 'Invalid workflow id');
+    }
+    const workflow = await Workflow.findByIdAndDelete(req.params.id);
+    if (!workflow) {
+      return fail(res, next, 404, 'Workflow not found');
+    }
+    res.status(200).json({ success: true, message: 'Workflow deleted' });
+  } catch (err) {
+    next(err);
+  }
+}

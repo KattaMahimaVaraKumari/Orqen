@@ -1,0 +1,95 @@
+import Workflow from '../models/workflow.model.js';
+
+const GUARDIAN_INTENT =
+  'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.';
+
+const STARTER_WORKFLOWS = [
+  {
+    name: 'Deployment guardian',
+    description: 'GitHub deployment failure alerts Slack #engineering and files Linear incident.',
+    intentText: GUARDIAN_INTENT,
+    trigger: 'GitHub deployment_status',
+    status: 'Active',
+    steps: 4,
+    executions: 894,
+    lastRun: '2m ago',
+    lastRunState: 'success',
+  },
+  {
+    name: 'PR review assistant',
+    description: 'Auto-runs linters, code quality checks, and comments summaries on pull requests.',
+    intentText: 'Auto-runs linters, code quality checks, and comments summaries on pull requests.',
+    trigger: 'GitHub pull_request.opened',
+    status: 'Active',
+    steps: 6,
+    executions: 342,
+    lastRun: '18m ago',
+    lastRunState: 'success',
+  },
+  {
+    name: 'Daily standup digest',
+    description: 'Summarizes completed Jira & GitHub issues and posts daily report to team Slack.',
+    intentText: 'Summarizes completed Jira & GitHub issues and posts daily report to team Slack.',
+    trigger: 'Schedule (0 9 * * 1-5)',
+    status: 'Active',
+    steps: 3,
+    executions: 120,
+    lastRun: '5h ago',
+    lastRunState: 'success',
+  },
+  {
+    name: 'Security vulnerability triager',
+    description: 'Triages Dependabot alerts and pings security lead if severity is high/critical.',
+    intentText: 'Triages Dependabot alerts and pings security lead if severity is high/critical.',
+    trigger: 'Dependabot webhook',
+    status: 'Draft',
+    steps: 5,
+    executions: 6,
+    lastRun: 'Yesterday',
+    lastRunState: 'failed',
+  },
+  {
+    name: 'Database backup verification',
+    description: 'Verifies nightly database snapshots, checks integrity, and archives report.',
+    intentText: 'Verifies nightly database snapshots, checks integrity, and archives report.',
+    trigger: 'Schedule (0 3 * * *)',
+    status: 'Paused',
+    steps: 5,
+    executions: 42,
+    lastRun: '18h ago',
+    lastRunState: 'success',
+  },
+  {
+    name: 'Release notes synthesizer',
+    description: 'Aggregates git release commits, formats release notes, and posts to changelog.',
+    intentText: 'Aggregates git release commits, formats release notes, and posts to changelog.',
+    trigger: 'Git tag created',
+    status: 'Active',
+    steps: 4,
+    executions: 18,
+    lastRun: '3 days ago',
+    lastRunState: 'success',
+  },
+];
+
+/**
+ * Insert the six starter workflows once. Later saves are left untouched.
+ * Timestamps are staggered so the original list order matches "newest first".
+ */
+export async function seedWorkflowsIfEmpty() {
+  const count = await Workflow.countDocuments();
+  if (count > 0) {
+    console.log(`[Database] Workflows already present (${count}). Skipping seed.`);
+    return;
+  }
+
+  const now = Date.now();
+  const docs = STARTER_WORKFLOWS.map((workflow, index) => ({
+    ...workflow,
+    createdAt: new Date(now - index * 1000),
+    updatedAt: new Date(now - index * 1000),
+  }));
+
+  await Workflow.collection.insertMany(docs);
+  console.log(`[Database] Seeded ${docs.length} starter workflows.`);
+}

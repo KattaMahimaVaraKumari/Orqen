@@ -1,18 +1,9 @@
 import React, { useState } from 'react'
-import { Plus, Search, Filter, Play, CheckCircle2, XCircle, MoreHorizontal, ArrowRight, Radio } from 'lucide-react'
+import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio } from 'lucide-react'
 
-export default function WorkflowsPage({ onOpenStudio }) {
+export default function WorkflowsPage({ workflows = [], loading = false, error = '', onOpenStudio, onCreateWorkflow }) {
   const [filter, setFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
-
-  const workflows = [
-    { id: 'wf-1', name: 'Deployment guardian', description: 'GitHub deployment failure alerts Slack #engineering and files Linear incident.', trigger: 'GitHub deployment_status', status: 'Active', steps: 4, executions: 894, lastRun: '2m ago', state: 'success' },
-    { id: 'wf-2', name: 'PR review assistant', description: 'Auto-runs linters, code quality checks, and comments summaries on pull requests.', trigger: 'GitHub pull_request.opened', status: 'Active', steps: 6, executions: 342, lastRun: '18m ago', state: 'success' },
-    { id: 'wf-3', name: 'Daily standup digest', description: 'Summarizes completed Jira & GitHub issues and posts daily report to team Slack.', trigger: 'Schedule (0 9 * * 1-5)', status: 'Active', steps: 3, executions: 120, lastRun: '5h ago', state: 'success' },
-    { id: 'wf-4', name: 'Security vulnerability triager', description: 'Triages Dependabot alerts and pings security lead if severity is high/critical.', trigger: 'Dependabot webhook', status: 'Draft', steps: 5, executions: 6, lastRun: 'Yesterday', state: 'failed' },
-    { id: 'wf-5', name: 'Database backup verification', description: 'Verifies nightly database snapshots, checks integrity, and archives report.', trigger: 'Schedule (0 3 * * *)', status: 'Paused', steps: 5, executions: 42, lastRun: '18h ago', state: 'success' },
-    { id: 'wf-6', name: 'Release notes synthesizer', description: 'Aggregates git release commits, formats release notes, and posts to changelog.', trigger: 'Git tag created', status: 'Active', steps: 4, executions: 18, lastRun: '3 days ago', state: 'success' },
-  ]
 
   const filtered = workflows.filter(w => {
     if (filter !== 'all' && w.status.toLowerCase() !== filter) return false
@@ -39,7 +30,7 @@ export default function WorkflowsPage({ onOpenStudio }) {
         </div>
 
         <button 
-          onClick={onOpenStudio}
+          onClick={onCreateWorkflow}
           className="px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -85,10 +76,16 @@ export default function WorkflowsPage({ onOpenStudio }) {
       <div className="px-8 pb-8 max-w-6xl w-full">
         <div className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
           <div className="divide-y divide-[#e3e7df]">
-            {filtered.map((wf) => (
+            {loading ? (
+              <div className="p-5 text-xs text-[#747f70]">Loading workflows...</div>
+            ) : error ? (
+              <div className="p-5 text-xs text-[#a8423f]" role="alert">{error}</div>
+            ) : filtered.length === 0 ? (
+              <div className="p-5 text-xs text-[#747f70]">No workflows found.</div>
+            ) : filtered.map((wf) => (
               <div 
                 key={wf.id}
-                onClick={onOpenStudio}
+                onClick={() => onOpenStudio(wf)}
                 className="p-5 hover:bg-[#f7f8f5] transition flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer"
               >
                 <div className="flex-1 min-w-0">
@@ -122,10 +119,10 @@ export default function WorkflowsPage({ onOpenStudio }) {
                 <div className="flex items-center justify-between md:justify-end gap-6 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-[#e3e7df]">
                   <div className="text-left md:text-right text-xs">
                     <span className={`font-mono flex items-center gap-1 ${
-                      wf.state === 'success' ? 'text-[#365a43]' : 'text-[#a8423f]'
+                      (wf.lastRunState || wf.state) === 'success' ? 'text-[#365a43]' : 'text-[#a8423f]'
                     }`}>
-                      {wf.state === 'success' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                      {wf.state}
+                      {(wf.lastRunState || wf.state) === 'success' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                      {wf.lastRunState || wf.state}
                     </span>
                     <span className="text-[10px] text-[#747f70] font-mono">{wf.lastRun}</span>
                   </div>
@@ -144,7 +141,7 @@ export default function WorkflowsPage({ onOpenStudio }) {
                     <button 
                       onClick={(e) => {
                         e.stopPropagation()
-                        onOpenStudio()
+                        onOpenStudio(wf)
                       }}
                       className="p-1.5 rounded hover:bg-[#eaece5] text-[#747f70] hover:text-[#252e29] transition"
                       title="Open in Studio"

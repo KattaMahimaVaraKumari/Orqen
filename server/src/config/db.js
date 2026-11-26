@@ -12,9 +12,11 @@ export async function connectDB() {
       serverSelectionTimeoutMS: 2500, // Timeout fast if offline, don't hang server boot
     });
     console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}`);
+    return true;
   } catch (err) {
     console.warn(`[Database] MongoDB connection warning: ${err.message}`);
     console.warn('[Database] Server is running in detached database mode. Will retry on next DB request.');
+    return false;
   }
 }
 

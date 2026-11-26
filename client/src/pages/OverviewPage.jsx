@@ -1,7 +1,7 @@
 import React from 'react'
-import { Plus, Search, Radio, CheckCircle2, XCircle, Clock, Play, ArrowRight, Layers, Sparkles } from 'lucide-react'
+import { Plus, CheckCircle2, XCircle, Play, ArrowRight, Sparkles } from 'lucide-react'
 
-export default function OverviewPage({ onOpenStudio, onNavigate }) {
+export default function OverviewPage({ workflows = [], loading = false, error = '', onOpenStudio, onCreateWorkflow, onNavigate }) {
   const stats = [
     { label: 'Active Workflows', value: '12', meta: '3 in production runtime', change: '+2 this week' },
     { label: 'Total Runs (30d)', value: '1,284', meta: '98.7% success reliability', change: '+18.4%' },
@@ -9,12 +9,9 @@ export default function OverviewPage({ onOpenStudio, onNavigate }) {
     { label: 'Active Integrations', value: '8', meta: 'GitHub, Slack, Linear, AWS...', change: 'All healthy' },
   ]
 
-  const recentPipelines = [
-    { id: 'wf-1', name: 'Deployment guardian', trigger: 'GitHub deployment_status', status: 'Active', steps: 4, lastRun: '2m ago', state: 'success' },
-    { id: 'wf-2', name: 'PR review assistant', trigger: 'GitHub pull_request.opened', status: 'Active', steps: 6, lastRun: '18m ago', state: 'success' },
-    { id: 'wf-3', name: 'Daily standup digest', trigger: 'Schedule (0 9 * * 1-5)', status: 'Active', steps: 3, lastRun: '5h ago', state: 'success' },
-    { id: 'wf-4', name: 'Security vulnerability triager', trigger: 'Dependabot alert webhook', status: 'Draft', steps: 5, lastRun: 'Yesterday', state: 'failed' },
-  ]
+  const recentPipelines = [...workflows]
+    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+    .slice(0, 4)
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
@@ -37,7 +34,7 @@ export default function OverviewPage({ onOpenStudio, onNavigate }) {
             Live Logs
           </button>
           <button 
-            onClick={onOpenStudio}
+            onClick={onCreateWorkflow}
             className="px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -117,10 +114,16 @@ export default function OverviewPage({ onOpenStudio, onNavigate }) {
           </div>
 
           <div className="divide-y divide-[#e3e7df]">
-            {recentPipelines.map((wf) => (
+            {loading ? (
+              <div className="px-6 py-4 text-xs text-[#747f70]">Loading workflows...</div>
+            ) : error ? (
+              <div className="px-6 py-4 text-xs text-[#a8423f]" role="alert">{error}</div>
+            ) : recentPipelines.length === 0 ? (
+              <div className="px-6 py-4 text-xs text-[#747f70]">No workflows found.</div>
+            ) : recentPipelines.map((wf) => (
               <div 
                 key={wf.id}
-                onClick={onOpenStudio}
+                onClick={() => onOpenStudio(wf)}
                 className="px-6 py-3.5 hover:bg-[#f7f8f5] transition flex items-center justify-between cursor-pointer"
               >
                 <div className="flex-1 min-w-0">
@@ -144,10 +147,10 @@ export default function OverviewPage({ onOpenStudio, onNavigate }) {
                 <div className="flex items-center gap-4">
                   <div className="text-right text-xs">
                     <span className={`font-mono flex items-center gap-1 ${
-                      wf.state === 'success' ? 'text-[#365a43]' : 'text-[#a8423f]'
+                      (wf.lastRunState || wf.state) === 'success' ? 'text-[#365a43]' : 'text-[#a8423f]'
                     }`}>
-                      {wf.state === 'success' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                      {wf.state}
+                      {(wf.lastRunState || wf.state) === 'success' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                      {wf.lastRunState || wf.state}
                     </span>
                     <span className="text-[10px] text-[#747f70] font-mono">{wf.lastRun}</span>
                   </div>
