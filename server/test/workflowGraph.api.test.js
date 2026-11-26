@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import mongoose from 'mongoose';
+import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
+
+process.env.MONGO_URI = `mongodb://localhost:27017/orqen_graph_test_${process.pid}`;
+
+const [{ default: app }, { default: Workflow }, { ensureWorkflowGraphs }] = await Promise.all([
+  import('../src/app.js'),
+  import('../src/models/workflow.model.js'),
+  import('../src/services/seedWorkflows.js'),
+]);
+
+async function request(baseUrl, path, options) {
+  const response = await fetch(`${baseUrl}${path}`, options);
+  const body = await response.json();
+  return { response, body };
+}
+
+test('workflow graph API saves and reloads independent workflow graphs', async () => {
+  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
+  const server = app.listen(0);
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+
+  const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+  const workflowIds = [];
+
+  try {
+    for (const name of ['Graph persistence test one', 'Graph persistence test two']) {
+      const { response, body } = await request(baseUrl, '/workflows', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      assert.equal(response.status, 201);
+      workflowIds.push(body.workflow.id);
+      assert.ok(body.workflow.id);
+      assert.equal(Object.hasOwn(body.workflow, '_id'), false);
+    }
+
+    const graphOne = createDefaultWorkflowGraph();
+    graphOne.nodes[0].config.detail = 'first workflow trigger';
+    const graphTwo = structuredClone(graphOne);
+    graphTwo.nodes[0].config.detail = 'second workflow trigger';
+
+    for (const [id, graph] of [[workflowIds[0], graphOne], [workflowIds[1], graphTwo]]) {
+      const saved = await request(baseUrl, `/workflows/${id}/graph`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(graph),
+      });
+      assert.equal(saved.response.status, 200);
+      assert.deepEqual(saved.body.graph.nodes[0].config, graph.nodes[0].config);
+
+      const loaded = await request(baseUrl, `/workflows/${id}/graph`);
+      assert.equal(loaded.response.status, 200);
+      assert.deepEqual(loaded.body.graph, graph);
+    }
+
+    assert.notDeepEqual(graphOne, graphTwo);
+    const invalidGraph = structuredClone(graphOne);
+    invalidGraph.nodes[1].config.operator = 'eval';
+    const invalidSave = await request(baseUrl, `/workflows/${workflowIds[0]}/graph`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(invalidGraph),
+    });
+    assert.equal(invalidSave.response.status, 400);
+
+    const invalidId = await request(baseUrl, '/workflows/not-an-object-id/graph');
+    assert.equal(invalidId.response.status, 400);
+    const missingWorkflow = await request(
+      baseUrl,
+      '/workflows/000000000000000000000000/graph'
+    );
+    assert.equal(missingWorkflow.response.status, 404);
+
+    await Workflow.collection.insertOne({
+      name: 'Legacy workflow without graph',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await ensureWorkflowGraphs();
+    const migrated = await Workflow.findOne({ name: 'Legacy workflow without graph' });
+    assert.equal(migrated.graph.nodes.length, 4);
+    assert.equal(migrated.graph.edges.length, 3);
+  } finally {
+    await Workflow.deleteMany({
+      _id: { $in: workflowIds.map((id) => new mongoose.Types.ObjectId(id)) },
+    });
+    await mongoose.connection.dropDatabase();
+    await new Promise((resolve) => server.close(resolve));
+    await mongoose.disconnect();
+  }
+});

@@ -1,4 +1,5 @@
 import Workflow from '../models/workflow.model.js';
+import { createDefaultWorkflowGraph } from './workflowGraph.js';
 
 const GUARDIAN_INTENT =
   'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.';
@@ -92,4 +93,15 @@ export async function seedWorkflowsIfEmpty() {
 
   await Workflow.collection.insertMany(docs);
   console.log(`[Database] Seeded ${docs.length} starter workflows.`);
+}
+
+export async function ensureWorkflowGraphs() {
+  const result = await Workflow.updateMany(
+    { $or: [{ graph: { $exists: false } }, { graph: null }] },
+    { $set: { graph: createDefaultWorkflowGraph() } },
+    { timestamps: false }
+  );
+  if (result.modifiedCount > 0) {
+    console.log(`[Database] Added default graphs to ${result.modifiedCount} existing workflows.`);
+  }
 }

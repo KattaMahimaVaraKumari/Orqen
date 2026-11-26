@@ -1,5 +1,10 @@
 import Workflow from '../models/workflow.model.js';
 import { getDatabaseStatus } from '../config/db.js';
+import {
+  createDefaultWorkflowGraph,
+  GraphValidationError,
+  validateWorkflowGraph,
+} from '../services/workflowGraph.js';
 
 const STATUSES = ['Active', 'Draft', 'Paused'];
 const RUN_STATES = ['success', 'failed'];
@@ -130,6 +135,56 @@ export async function getWorkflow(req, res, next) {
       return fail(res, next, 404, 'Workflow not found');
     }
     res.status(200).json({ success: true, workflow: toWorkflowResponse(workflow) });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getWorkflowGraph(req, res, next) {
+  try {
+    if (!ensureDatabase(res, next)) return;
+    if (!isValidId(req.params.id)) {
+      return fail(res, next, 400, 'Invalid workflow id');
+    }
+    const workflow = await Workflow.findById(req.params.id).select('graph');
+    if (!workflow) {
+      return fail(res, next, 404, 'Workflow not found');
+    }
+    res.status(200).json({
+      success: true,
+      graph: workflow.graph || createDefaultWorkflowGraph(),
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function saveWorkflowGraph(req, res, next) {
+  try {
+    if (!ensureDatabase(res, next)) return;
+    if (!isValidId(req.params.id)) {
+      return fail(res, next, 400, 'Invalid workflow id');
+    }
+
+    let graph;
+    try {
+      graph = validateWorkflowGraph(req.body);
+    } catch (err) {
+      if (err instanceof GraphValidationError) {
+        return fail(res, next, 400, err.message);
+      }
+      throw err;
+    }
+
+    const workflow = await Workflow.findByIdAndUpdate(
+      req.params.id,
+      { $set: { graph } },
+      { new: true, runValidators: true }
+    ).select('_id graph');
+    if (!workflow) {
+      return fail(res, next, 404, 'Workflow not found');
+    }
+    res.status(200).json({ success: true, graph: workflow.graph });
   } catch (err) {
     next(err);
   }

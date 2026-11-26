@@ -1,4 +1,38 @@
 import mongoose from 'mongoose';
+import { createDefaultWorkflowGraph } from '../services/workflowGraph.js';
+
+const workflowNodeSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    type: { type: String, enum: ['trigger', 'condition', 'action'], required: true },
+    label: { type: String, required: true },
+    position: {
+      x: { type: Number, required: true },
+      y: { type: Number, required: true },
+    },
+    config: { type: mongoose.Schema.Types.Mixed, required: true },
+  },
+  { _id: false }
+);
+
+const workflowEdgeSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    source: { type: String, required: true },
+    target: { type: String, required: true },
+    sourceHandle: { type: String, enum: ['match', 'otherwise'] },
+    label: { type: String },
+  },
+  { _id: false }
+);
+
+const workflowGraphSchema = new mongoose.Schema(
+  {
+    nodes: { type: [workflowNodeSchema], required: true },
+    edges: { type: [workflowEdgeSchema], required: true },
+  },
+  { _id: false }
+);
 
 const workflowSchema = new mongoose.Schema(
   {
@@ -47,6 +81,10 @@ const workflowSchema = new mongoose.Schema(
       type: String,
       enum: ['success', 'failed'],
       default: 'success',
+    },
+    graph: {
+      type: workflowGraphSchema,
+      default: createDefaultWorkflowGraph,
     },
   },
   { timestamps: true }
