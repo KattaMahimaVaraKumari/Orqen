@@ -1,1 +1,76 @@
 @import "tailwindcss";
+
+:root {
+  /* Orqen Figma Palette: Warm Botanical Studio */
+  --bg-app: #f7f8f5;
+  --bg-nav: #f3f4f0;
+  --bg-header: #fdfffc;
+  --bg-canvas: #f1f4ee;
+  --bg-panel: #fdfffc;
+  --bg-card: #fdfffc;
+  --bg-hover: #eaece5;
+
+  /* Typography Colors */
+  --text-main: #252e29;
+  --text-secondary: #576558;
+  --text-muted: #747f70;
+  --text-faint: #9ea89b;
+
+  /* Dividers & Borders */
+  --border-main: #e3e7df;
+  --border-subtle: #eaeee7;
+  --border-selected: #648453;
+  --border-card: #d8e0d0;
+
+  /* Botanical Accents */
+  --accent-forest: #365a43;
+  --accent-forest-hover: #2b4935;
+  --accent-olive: #49633e;
+  --accent-sage: #c9d2c2;
+  --accent-light-sage: #e8ede3;
+  --accent-badge: #eef2ea;
+
+  /* Status Colors */
+  --status-success: #365a43;
+  --status-warning: #c28828;
+  --status-error: #a8423f;
+}
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-app);
+    color: var(--text-main);
+    overflow-x: hidden;
+  }
+  
+  code, pre {
+    font-family: 'JetBrains Mono', monospace;
+  }
+}
+
+/* Custom scrollbar matching Figma warm palette */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cdd4c8;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #b5bfae;
+}
+
+/* Figma Canvas Dot Grid */
+.figma-canvas-grid {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(#c9d2c2 1.3px, transparent 1.3px);
+  background-size: 20px 20px;
+}

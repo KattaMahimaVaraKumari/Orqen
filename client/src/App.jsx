@@ -1,29 +1,120 @@
-import React from 'react'
-import { Sparkles, Activity } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import WorkspaceNavigation from './components/WorkspaceNavigation'
+import WorkflowStudio from './pages/WorkflowStudio'
+import OverviewPage from './pages/OverviewPage'
+import WorkflowsPage from './pages/WorkflowsPage'
+import RunsPage from './pages/RunsPage'
+import ConnectionsPage from './pages/ConnectionsPage'
+import TemplatesPage from './pages/TemplatesPage'
+import SettingsPage from './pages/SettingsPage'
+
+const VALID_PAGES = ['studio', 'overview', 'workflows', 'runs', 'connections', 'templates', 'settings']
+
+function getPageFromUrl() {
+  const path = window.location.pathname.replace(/^\/+/, '').split('/')[0]
+  if (VALID_PAGES.includes(path)) {
+    return path
+  }
+  // Also check hash fallback
+  const hash = window.location.hash.replace(/^#\/?/, '').split('/')[0]
+  if (VALID_PAGES.includes(hash)) {
+    return hash
+  }
+  return 'studio'
+}
 
 export default function App() {
+  const [currentPage, setCurrentPage] = useState(getPageFromUrl)
+  const [currentWorkflow, setCurrentWorkflow] = useState({
+    title: 'Deployment guardian',
+    status: 'Draft',
+    intentText: 'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.'
+  })
+
+  // Synchronize browser history and popstate for back/forward buttons
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPage(getPageFromUrl())
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
+
+  const navigateTo = (pageId) => {
+    setCurrentPage(pageId)
+    const newPath = pageId === 'studio' ? '/' : `/${pageId}`
+    if (window.location.pathname !== newPath) {
+      window.history.pushState({ page: pageId }, '', newPath)
+    }
+  }
+
+  const handleOpenStudioWithWorkflow = (wf) => {
+    if (wf) {
+      setCurrentWorkflow({
+        title: wf.name || wf.title || 'Custom Workflow',
+        status: wf.status || 'Draft',
+        intentText: wf.description || currentWorkflow.intentText
+      })
+    }
+    navigateTo('studio')
+  }
+
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-      <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900/50 backdrop-blur-md p-8 shadow-2xl">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="p-2.5 rounded-xl bg-violet-500/10 border border-violet-500/20 text-violet-400">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-white">Orqen</h1>
-            <p className="text-xs text-slate-400">Your intent. Orchestrated.</p>
-          </div>
-        </div>
+    <div className="h-screen w-screen flex overflow-hidden bg-[#f7f8f5] font-sans antialiased">
+      {/* 1. Left Workspace Navigation (Figma 216px standard) */}
+      <WorkspaceNavigation 
+        activeNav={currentPage}
+        onSelectNav={navigateTo}
+      />
 
-        <p className="text-sm text-slate-300 leading-relaxed mb-6">
-          Phase 1 initialized successfully. Frontend core dependencies and Tailwind CSS are ready for workflow canvas integration.
-        </p>
+      {/* 2. Dynamic Router Viewport */}
+      <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
+        {currentPage === 'studio' && (
+          <WorkflowStudio 
+            workflow={currentWorkflow}
+            onUpdateWorkflow={setCurrentWorkflow}
+          />
+        )}
 
-        <div className="flex items-center gap-2 text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 rounded-lg">
-          <Activity className="w-4 h-4" />
-          <span>Vite + React + Tailwind v4 + React Flow Ready</span>
-        </div>
-      </div>
+        {currentPage === 'overview' && (
+          <OverviewPage 
+            onOpenStudio={() => handleOpenStudioWithWorkflow()}
+            onNavigate={navigateTo}
+          />
+        )}
+
+        {currentPage === 'workflows' && (
+          <WorkflowsPage 
+            onOpenStudio={handleOpenStudioWithWorkflow}
+          />
+        )}
+
+        {currentPage === 'runs' && (
+          <RunsPage 
+            onOpenStudio={() => handleOpenStudioWithWorkflow()}
+          />
+        )}
+
+        {currentPage === 'connections' && (
+          <ConnectionsPage />
+        )}
+
+        {currentPage === 'templates' && (
+          <TemplatesPage 
+            onSelectTemplate={(t) => {
+              handleOpenStudioWithWorkflow({
+                name: t.title,
+                status: 'Draft',
+                description: t.description
+              })
+            }}
+          />
+        )}
+
+        {currentPage === 'settings' && (
+          <SettingsPage />
+        )}
+      </main>
     </div>
   )
 }
