@@ -51,7 +51,6 @@ export default function WorkflowCanvas({
           : MessageSquare
     const defaultDetail = {
       'step-1': 'acme / storefront',
-      'step-2': 'deployment.environment == "prod"',
       'step-3': 'Slack message with incident payload',
       'step-4': 'Title: "Production Deploy Failed"',
     }[node.id]
@@ -65,13 +64,15 @@ export default function WorkflowCanvas({
       ? `${node.config.field} ${node.config.operator} ${JSON.stringify(node.config.value)}`
       : node.type === 'trigger'
         ? node.config.event
-        : node.config.handler
+        : node.config.detail || (node.config.handler === 'mock.slack.notify'
+          ? `Channel: ${node.config.channel}`
+          : `Issue: ${node.config.title}`)
 
     return {
       ...node,
       badge: `${String(index + 1).padStart(2, '0')}  ·  ${node.type.toUpperCase()}`,
       title: node.label,
-      detail: node.config.detail || defaultDetail || configDetail,
+      detail: configDetail || defaultDetail,
       meta: defaultMeta || 'Configured',
       icon: Icon,
       width: node.type === 'action' ? 276 : 248,

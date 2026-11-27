@@ -118,6 +118,17 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
             graphRef.current = data.graph
             setGraph(data.graph)
             setGraphSaveError('')
+            setSelectedStep((currentStep) => {
+              if (!currentStep) return currentStep
+              const savedNode = data.graph.nodes.find((node) => node.id === currentStep.id)
+              if (!savedNode) return currentStep
+              return {
+                ...currentStep,
+                ...savedNode,
+                title: savedNode.label,
+                detail: savedNode.config.detail || '',
+              }
+            })
           }
         } finally {
           if (mountedRef.current) setGraphSaving(false)
@@ -130,6 +141,27 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
         }
       })
     return saveRequest
+  }
+
+  const handleNodeConfigChange = (nodeId, config) => {
+    const currentGraph = graphRef.current
+    if (!currentGraph || !workflowId) return
+    const nextGraph = {
+      ...currentGraph,
+      nodes: currentGraph.nodes.map((node) => (
+        node.id === nodeId ? { ...node, config } : node
+      )),
+    }
+    const updatedNode = nextGraph.nodes.find((node) => node.id === nodeId)
+    setSelectedStep((currentStep) => (
+      currentStep?.id === nodeId
+        ? { ...currentStep, config, detail: config.detail || '' }
+        : currentStep
+    ))
+    handleGraphChange(nextGraph).catch((error) => {
+      showToast(`Could not save node configuration: ${error.message}`)
+    })
+    return updatedNode
   }
 
   const handleRetryGraphLoad = () => {
@@ -457,6 +489,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
           <StepConfiguration 
             step={selectedStep}
             onClose={() => setShowInspector(false)}
+            onConfigChange={handleNodeConfigChange}
           />
         )}
 
