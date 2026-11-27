@@ -26,6 +26,7 @@ export default function WorkflowCanvas({
   onAddStep,
 }) {
   const [dragPosition, setDragPosition] = useState(null)
+  const [showActionPicker, setShowActionPicker] = useState(false)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const displayedGraph = dragPosition && graph
@@ -86,6 +87,15 @@ export default function WorkflowCanvas({
       ])
     }
   }
+  const integrations = new Set(nodes.map((node) => {
+    if (node.type === 'trigger') {
+      return node.config.event.split(/\s+/)[0]
+    }
+    if (node.type === 'action') {
+      return node.config.handler.split('.')[1]
+    }
+    return null
+  }).filter(Boolean))
 
   const handlePointerDown = (event, step) => {
     if (event.button !== 0 || !event.currentTarget.setPointerCapture) return
@@ -184,7 +194,7 @@ export default function WorkflowCanvas({
           WORKFLOW CANVAS
         </div>
         <div className="text-xs text-[#576558] font-mono mt-0.5">
-          4 steps / 3 integrations
+          {nodes.length} steps / {integrations.size} integrations
         </div>
       </div>
 
@@ -312,12 +322,62 @@ export default function WorkflowCanvas({
 
       {/* Insert step button on branch */}
       <button
-        onClick={onAddStep}
-        className="absolute left-[308px] top-[242px] z-20 w-6 h-6 rounded-full bg-[#fdfffc] border border-[#c9d2c2] hover:border-[#365a43] hover:text-[#365a43] text-[#747f70] flex items-center justify-center shadow-sm transition cursor-pointer"
-        title="Insert workflow step"
+        type="button"
+        onClick={() => setShowActionPicker((open) => !open)}
+        disabled={loading || Boolean(loadError) || nodes.length >= 50}
+        aria-label="Add action step"
+        aria-expanded={showActionPicker}
+        aria-haspopup="menu"
+        title={nodes.length >= 50 ? 'Maximum of 50 steps reached' : 'Insert workflow step'}
+        className="absolute left-[308px] top-[242px] z-20 w-6 h-6 rounded-full bg-[#fdfffc] border border-[#c9d2c2] hover:border-[#365a43] hover:text-[#365a43] text-[#747f70] flex items-center justify-center shadow-sm transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
       >
         <Plus className="w-3.5 h-3.5" />
       </button>
+      {showActionPicker && (
+        <div
+          role="menu"
+          aria-label="Choose an action"
+          className="absolute left-[300px] top-[276px] z-30 w-56 rounded-xl border border-[#d8e0d0] bg-white/95 p-1.5 shadow-[0_8px_24px_rgba(30,46,26,0.14)] backdrop-blur-md"
+        >
+          <div className="px-2.5 py-1.5 text-[10px] font-semibold tracking-wider text-[#747f70] uppercase">
+            Add an action
+          </div>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setShowActionPicker(false)
+              onAddStep?.('slack')
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[#252e29] transition hover:bg-[#f1f4ee]"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-[#e3e7df] bg-[#fdfffc] text-[#365a43]">
+              <MessageSquare className="h-3.5 w-3.5" />
+            </span>
+            <span>
+              <span className="block">Slack notification</span>
+              <span className="mt-0.5 block text-[10px] font-normal text-[#747f70]">Mock action</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setShowActionPicker(false)
+              onAddStep?.('linear')
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-[#252e29] transition hover:bg-[#f1f4ee]"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-md border border-[#e3e7df] bg-[#fdfffc] text-[#365a43]">
+              <AlertCircle className="h-3.5 w-3.5" />
+            </span>
+            <span>
+              <span className="block">Create Linear issue</span>
+              <span className="mt-0.5 block text-[10px] font-normal text-[#747f70]">Mock action</span>
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* 4 Interactive Workflow Node Cards */}
       {!loading && !loadError && steps.map((step) => {

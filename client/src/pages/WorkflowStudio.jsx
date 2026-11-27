@@ -104,7 +104,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     setGraphSaveError('')
     const version = ++graphVersionRef.current
 
-    saveQueueRef.current = saveQueueRef.current.then(async () => {
+    const saveRequest = saveQueueRef.current.then(async () => {
         if (version <= savedGraphVersionRef.current) return
         const graphToSave = graphRef.current
         const versionToSave = graphVersionRef.current
@@ -119,20 +119,17 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
             setGraph(data.graph)
             setGraphSaveError('')
           }
-        } catch (error) {
-          if (mountedRef.current) {
-            setGraphSaveError(error.message || 'Could not save workflow graph.')
-          }
         } finally {
           if (mountedRef.current) setGraphSaving(false)
         }
       })
-      .catch((error) => {
+    saveQueueRef.current = saveRequest.catch((error) => {
         if (mountedRef.current) {
           setGraphSaving(false)
           setGraphSaveError(error.message || 'Could not save workflow graph.')
         }
       })
+    return saveRequest
   }
 
   const handleRetryGraphLoad = () => {
@@ -159,6 +156,92 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
           setGraphLoading(false)
         }
       })
+  }
+
+  const handleAddAction = async (actionType) => {
+    if (!graphRef.current || !workflowId) return
+    const graph = graphRef.current
+    if (graph.nodes.length >= 50) {
+      showToast('This workflow has reached the 50-step limit.')
+      return
+    }
+
+    const condition = graph.nodes.find(
+      (node) => node.type === 'condition' && node.label === 'Production failure?'
+    )
+    if (!condition) {
+      showToast('Could not add an action: Production failure? condition was not found.')
+      return
+    }
+
+    const action = actionType === 'slack'
+      ? {
+          type: 'action',
+          label: 'Notify #engineering',
+          config: {
+            handler: 'mock.slack.notify',
+            channel: '#engineering',
+            detail: 'Mock Slack notification to #engineering',
+          },
+        }
+      : actionType === 'linear'
+        ? {
+            type: 'action',
+            label: 'Create Linear issue',
+            config: {
+              handler: 'mock.linear.createIssue',
+              title: 'Production Deploy Failed',
+              detail: 'Mock Linear incident issue',
+            },
+          }
+        : null
+    if (!action) return
+
+    const actionNodes = graph.nodes.filter((node) => node.type === 'action')
+    const x = Math.max(700, ...actionNodes.map((node) => node.position.x))
+    let y = 110
+    while (graph.nodes.some((node) => {
+      const width = node.type === 'action' ? 276 : 248
+      const overlapsHorizontally = x < node.position.x + width && x + 276 > node.position.x
+      const overlapsVertically = y < node.position.y + 150 && y + 150 > node.position.y
+      return overlapsHorizontally && overlapsVertically
+    })) {
+      y += 180
+    }
+
+    const newNode = {
+      id: `action-${crypto.randomUUID()}`,
+      ...action,
+      position: { x, y },
+    }
+    const newEdge = {
+      id: `edge-${crypto.randomUUID()}`,
+      source: condition.id,
+      target: newNode.id,
+      sourceHandle: 'match',
+      label: 'match',
+    }
+    const nextGraph = {
+      ...graph,
+      nodes: [...graph.nodes, newNode],
+      edges: [...graph.edges, newEdge],
+    }
+
+    setSelectedStep({
+      ...newNode,
+      title: newNode.label,
+      badge: `${String(nextGraph.nodes.length).padStart(2, '0')}  ·  ACTION`,
+      description: 'Configured mock action.',
+      detail: newNode.config.detail,
+    })
+    setShowInspector(true)
+
+    try {
+      await handleGraphChange(nextGraph)
+      showToast(`${newNode.label} added and saved.`)
+    } catch (error) {
+      showToast(`Could not save ${newNode.label}: ${error.message}`)
+    }
   }
 
   const showToast = (msg) => {
@@ -361,9 +444,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
                 })
                 setShowInspector(true)
               }}
-              onAddStep={() => {
-                showToast("Step Insertion Drawer: Select from Trigger, Condition, or Supported Action")
-              }}
+              onAddStep={handleAddAction}
             />
           </div>
 
