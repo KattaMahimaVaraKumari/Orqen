@@ -23,6 +23,101 @@ function getInspectorStep(graph) {
   }
 }
 
+function getGraphStructureError(graph) {
+  if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
+    return 'Workflow graph must contain nodes and edges.'
+  }
+  if (graph.nodes.length === 0 || graph.nodes.length > 50) {
+    return 'Workflow graph must contain between 1 and 50 nodes.'
+  }
+  if (graph.edges.length > 100) {
+    return 'Workflow graph cannot contain more than 100 connections.'
+  }
+
+  const nodesById = new Map()
+  for (const node of graph.nodes) {
+    if (!node || typeof node.id !== 'string' || !node.id.trim() || nodesById.has(node.id)) {
+      return 'Workflow node IDs must be present and unique.'
+    }
+    if (!['trigger', 'condition', 'action'].includes(node.type)) {
+      return 'Workflow contains an unsupported node type.'
+    }
+    if (!Number.isFinite(node.position?.x)
+      || !Number.isFinite(node.position?.y)
+      || Math.abs(node.position.x) > 10000
+      || Math.abs(node.position.y) > 10000) {
+      return 'Workflow node positions must be finite and within the canvas limits.'
+    }
+    nodesById.set(node.id, node)
+  }
+
+  const triggers = graph.nodes.filter((node) => node.type === 'trigger')
+  if (triggers.length !== 1) {
+    return 'Workflow must contain exactly one trigger node.'
+  }
+
+  const edgeIds = new Set()
+  const edgeKeys = new Set()
+  const adjacency = new Map(graph.nodes.map((node) => [node.id, []]))
+  const matchConditions = new Set()
+  for (const edge of graph.edges) {
+    if (!edge || typeof edge.id !== 'string' || !edge.id.trim() || edgeIds.has(edge.id)) {
+      return 'Workflow connection IDs must be present and unique.'
+    }
+    edgeIds.add(edge.id)
+    const source = nodesById.get(edge.source)
+    const target = nodesById.get(edge.target)
+    if (!source || !target || edge.source === edge.target) {
+      return 'Workflow connections must reference two different existing nodes.'
+    }
+    const edgeKey = `${edge.source}\u0000${edge.target}\u0000${edge.sourceHandle || ''}`
+    if (edgeKeys.has(edgeKey)) {
+      return 'Duplicate workflow connections are not allowed.'
+    }
+    edgeKeys.add(edgeKey)
+    if (source.type === 'condition') {
+      if (!['match', 'otherwise'].includes(edge.sourceHandle)) {
+        return 'Condition connections must use the match or otherwise branch.'
+      }
+      if (edge.sourceHandle === 'match') matchConditions.add(source.id)
+    } else if (edge.sourceHandle !== undefined) {
+      return 'Only condition nodes can use branch handles.'
+    }
+    if (source.type === 'action') {
+      return 'Action nodes cannot have outgoing connections.'
+    }
+    adjacency.get(source.id).push(target.id)
+  }
+
+  if (graph.edges.some((edge) => edge.target === triggers[0].id)) {
+    return 'The trigger node cannot have incoming connections.'
+  }
+  if (graph.nodes.some((node) => node.type === 'condition' && !matchConditions.has(node.id))) {
+    return 'Every condition must retain at least one match connection.'
+  }
+
+  const visited = new Set()
+  const active = new Set()
+  const visit = (nodeId) => {
+    if (active.has(nodeId)) return false
+    if (visited.has(nodeId)) return true
+    active.add(nodeId)
+    for (const targetId of adjacency.get(nodeId)) {
+      if (!visit(targetId)) return false
+    }
+    active.delete(nodeId)
+    visited.add(nodeId)
+    return true
+  }
+  if (!visit(triggers[0].id)) {
+    return 'Workflow connections cannot contain cycles.'
+  }
+  if (visited.size !== graph.nodes.length) {
+    return 'Every workflow node must remain reachable from the trigger.'
+  }
+  return ''
+}
+
 export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const workflowId = workflow?.id
   const [graph, setGraph] = useState(null)
@@ -31,6 +126,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const [graphSaving, setGraphSaving] = useState(false)
   const [graphSaveError, setGraphSaveError] = useState('')
   const graphRef = useRef(null)
+  const savedGraphRef = useRef(null)
   const graphLoadVersionRef = useRef(0)
   const graphVersionRef = useRef(0)
   const savedGraphVersionRef = useRef(0)
@@ -57,6 +153,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     let active = true
     const requestVersion = ++graphLoadVersionRef.current
     graphRef.current = null
+    savedGraphRef.current = null
     setGraph(null)
     setGraphLoadError('')
     setGraphSaveError('')
@@ -77,6 +174,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
       .then((data) => {
         if (!active || requestVersion !== graphLoadVersionRef.current) return
         graphRef.current = data.graph
+        savedGraphRef.current = data.graph
         setGraph(data.graph)
         setSelectedStep(getInspectorStep(data.graph))
         setGraphLoadError('')
@@ -97,8 +195,13 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     }
   }, [workflowId])
 
-  const handleGraphChange = (nextGraph) => {
+  const handleGraphChange = async (nextGraph) => {
     if (!workflowId) return
+    const validationError = getGraphStructureError(nextGraph)
+    if (validationError) {
+      setGraphSaveError(validationError)
+      throw new Error(validationError)
+    }
     graphRef.current = nextGraph
     setGraph(nextGraph)
     setGraphSaveError('')
@@ -114,6 +217,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
         try {
           const data = await saveWorkflowGraph(workflowId, graphToSave)
           savedGraphVersionRef.current = versionToSave
+          savedGraphRef.current = data.graph
           if (mountedRef.current && versionToSave === graphVersionRef.current) {
             graphRef.current = data.graph
             setGraph(data.graph)
@@ -121,7 +225,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
             setSelectedStep((currentStep) => {
               if (!currentStep) return currentStep
               const savedNode = data.graph.nodes.find((node) => node.id === currentStep.id)
-              if (!savedNode) return currentStep
+              if (!savedNode) return getInspectorStep(data.graph)
               return {
                 ...currentStep,
                 ...savedNode,
@@ -130,6 +234,23 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
               }
             })
           }
+        } catch (error) {
+          if (mountedRef.current && versionToSave === graphVersionRef.current && savedGraphRef.current) {
+            graphRef.current = savedGraphRef.current
+            setGraph(savedGraphRef.current)
+            setSelectedStep((currentStep) => {
+              if (!currentStep) return currentStep
+              const savedNode = savedGraphRef.current.nodes.find((node) => node.id === currentStep.id)
+              if (!savedNode) return getInspectorStep(savedGraphRef.current)
+              return {
+                ...currentStep,
+                ...savedNode,
+                title: savedNode.label,
+                detail: savedNode.config.detail || '',
+              }
+            })
+          }
+          throw error
         } finally {
           if (mountedRef.current) setGraphSaving(false)
         }
@@ -164,6 +285,72 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     return updatedNode
   }
 
+  const handleChangeActionBranch = async (nodeId, branch) => {
+    const currentGraph = graphRef.current
+    if (!currentGraph || !workflowId) return
+    if (!['match', 'otherwise'].includes(branch)) {
+      showToast('Choose a valid condition branch.')
+      return
+    }
+
+    const action = currentGraph.nodes.find((node) => node.id === nodeId)
+    const condition = currentGraph.nodes.find((node) => node.type === 'condition')
+    if (!action || action.type !== 'action' || !condition) {
+      showToast('Could not update the connection: action or condition node was not found.')
+      return
+    }
+
+    const incomingEdges = currentGraph.edges.filter((edge) => edge.target === nodeId)
+    if (incomingEdges.length === 1
+      && incomingEdges[0].source === condition.id
+      && incomingEdges[0].sourceHandle === branch) {
+      return
+    }
+
+    const nextEdges = currentGraph.edges.filter((edge) => edge.target !== nodeId)
+    nextEdges.push({
+      id: incomingEdges[0]?.id || `edge-${crypto.randomUUID()}`,
+      source: condition.id,
+      target: nodeId,
+      sourceHandle: branch,
+      label: branch,
+    })
+    const nextGraph = { ...currentGraph, edges: nextEdges }
+
+    try {
+      await handleGraphChange(nextGraph)
+      showToast(`Connected "${action.label}" to the ${branch} branch.`)
+    } catch (error) {
+      showToast(`Could not update the connection: ${error.message}`)
+    }
+  }
+
+  const handleRemoveAction = async (nodeId) => {
+    const currentGraph = graphRef.current
+    if (!currentGraph || !workflowId) return
+    const action = currentGraph.nodes.find((node) => node.id === nodeId)
+    if (!action || action.type !== 'action') {
+      showToast('Only action nodes can be removed in this stage.')
+      return
+    }
+
+    const nextGraph = {
+      ...currentGraph,
+      nodes: currentGraph.nodes.filter((node) => node.id !== nodeId),
+      edges: currentGraph.edges.filter((edge) => edge.source !== nodeId && edge.target !== nodeId),
+    }
+    if (selectedStep?.id === nodeId) {
+      setSelectedStep(getInspectorStep(nextGraph))
+    }
+
+    try {
+      await handleGraphChange(nextGraph)
+      showToast(`Removed "${action.label}".`)
+    } catch (error) {
+      showToast(`Could not remove "${action.label}": ${error.message}`)
+    }
+  }
+
   const handleRetryGraphLoad = () => {
     if (!workflowId) return
     const requestVersion = ++graphLoadVersionRef.current
@@ -175,6 +362,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
       .then((data) => {
         if (!mountedRef.current || requestVersion !== graphLoadVersionRef.current) return
         graphRef.current = data.graph
+        savedGraphRef.current = data.graph
         setGraph(data.graph)
         setSelectedStep(getInspectorStep(data.graph))
       })
@@ -461,7 +649,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
               saveError={graphSaveError}
               onRetryLoad={handleRetryGraphLoad}
               onRetrySave={() => {
-                if (graphRef.current) handleGraphChange(graphRef.current)
+                if (graphRef.current) handleGraphChange(graphRef.current).catch(() => {})
               }}
               onGraphChange={handleGraphChange}
               selectedStepId={selectedStep?.id}
@@ -477,6 +665,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
                 setShowInspector(true)
               }}
               onAddStep={handleAddAction}
+              onChangeActionBranch={handleChangeActionBranch}
+              onRemoveStep={handleRemoveAction}
             />
           </div>
 

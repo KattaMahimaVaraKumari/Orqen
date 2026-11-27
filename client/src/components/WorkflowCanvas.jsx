@@ -24,9 +24,13 @@ export default function WorkflowCanvas({
   selectedStepId,
   onSelectStep,
   onAddStep,
+  onChangeActionBranch,
+  onRemoveStep,
 }) {
   const [dragPosition, setDragPosition] = useState(null)
   const [showActionPicker, setShowActionPicker] = useState(false)
+  const [openActionMenuId, setOpenActionMenuId] = useState(null)
+  const [confirmRemoveId, setConfirmRemoveId] = useState(null)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const displayedGraph = dragPosition && graph
@@ -79,6 +83,13 @@ export default function WorkflowCanvas({
     }
   })
   const nodesById = new Map(steps.map((step) => [step.id, step]))
+  const condition = steps.find((step) => step.type === 'condition')
+  const actionBranches = new Map(nodes
+    .filter((node) => node.type === 'action')
+    .map((node) => [
+      node.id,
+      edges.find((edge) => edge.target === node.id && edge.source === condition?.id)?.sourceHandle,
+    ]))
   const conditionEdges = new Map()
   for (const edge of edges) {
     if (nodesById.get(edge.source)?.type === 'condition') {
@@ -140,7 +151,7 @@ export default function WorkflowCanvas({
         nodes: graph.nodes.map((node) => (
           node.id === drag.nodeId ? { ...node, position } : node
         )),
-      })
+      })?.catch?.(() => {})
       suppressClickRef.current = true
       setTimeout(() => {
         suppressClickRef.current = false
@@ -427,7 +438,25 @@ export default function WorkflowCanvas({
                   </div>
                 </div>
               </div>
-              <MoreHorizontal className="w-4 h-4 text-[#747f70] hover:text-[#252e29]" />
+              {step.type === 'action' ? (
+                <button
+                  type="button"
+                  aria-label={`Actions for ${step.title}`}
+                  aria-expanded={openActionMenuId === step.id}
+                  aria-haspopup="menu"
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setConfirmRemoveId(null)
+                    setOpenActionMenuId((currentId) => currentId === step.id ? null : step.id)
+                  }}
+                  className="rounded p-1 text-[#747f70] transition hover:bg-[#f1f4ee] hover:text-[#252e29]"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              ) : (
+                <MoreHorizontal className="w-4 h-4 text-[#747f70] hover:text-[#252e29]" />
+              )}
             </div>
 
             {/* Step Detail */}
@@ -440,6 +469,92 @@ export default function WorkflowCanvas({
               <Check className="w-3.5 h-3.5 text-[#365a43]" />
               <span>{step.meta}</span>
             </div>
+            {step.type === 'action' && openActionMenuId === step.id && (
+              confirmRemoveId === step.id ? (
+                <div
+                  role="alertdialog"
+                  aria-labelledby={`remove-action-title-${step.id}`}
+                  aria-describedby={`remove-action-description-${step.id}`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => event.stopPropagation()}
+                  className="absolute right-2 top-11 z-30 w-60 rounded-xl border border-[#d8e0d0] bg-white/95 p-3 shadow-[0_8px_24px_rgba(30,46,26,0.14)] backdrop-blur-md"
+                >
+                  <div id={`remove-action-title-${step.id}`} className="text-xs font-semibold text-[#252e29]">
+                    Remove this action?
+                  </div>
+                  <p id={`remove-action-description-${step.id}`} className="mt-1 text-[10px] leading-relaxed text-[#576558]">
+                    Its connection will also be removed from the workflow.
+                  </p>
+                  <div className="mt-3 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRemoveId(null)}
+                      className="rounded-md border border-[#e3e7df] px-2 py-1 text-[10px] font-medium text-[#576558] hover:bg-[#f1f4ee]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenActionMenuId(null)
+                        setConfirmRemoveId(null)
+                        onRemoveStep?.(step.id)
+                      }}
+                      className="rounded-md bg-[#a8423f] px-2 py-1 text-[10px] font-medium text-white hover:bg-[#873633]"
+                    >
+                      Remove action
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  role="menu"
+                  aria-label={`Action controls for ${step.title}`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => event.stopPropagation()}
+                  className="absolute right-2 top-11 z-30 w-52 rounded-xl border border-[#d8e0d0] bg-white/95 p-2 shadow-[0_8px_24px_rgba(30,46,26,0.14)] backdrop-blur-md"
+                >
+                  <div className="px-2 py-1 text-[10px] font-semibold tracking-wider text-[#747f70] uppercase">
+                    Connection branch
+                  </div>
+                  {condition ? (
+                    ['match', 'otherwise'].map((branch) => (
+                      <button
+                        key={branch}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={actionBranches.get(step.id) === branch}
+                        disabled={saving || actionBranches.get(step.id) === branch}
+                        onClick={() => {
+                          setOpenActionMenuId(null)
+                          onChangeActionBranch?.(step.id, branch)
+                        }}
+                        className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs text-[#252e29] hover:bg-[#f1f4ee] disabled:cursor-default disabled:text-[#747f70]"
+                      >
+                        <span>Connect to {branch}</span>
+                        {actionBranches.get(step.id) === branch && (
+                          <Check className="h-3.5 w-3.5 text-[#365a43]" />
+                        )}
+                      </button>
+                    ))
+                  ) : (
+                    <p className="px-2 py-1.5 text-[10px] text-[#747f70]">
+                      No condition node is available.
+                    </p>
+                  )}
+                  <div className="my-1 border-t border-[#e3e7df]" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={saving}
+                    onClick={() => setConfirmRemoveId(step.id)}
+                    className="w-full rounded-md px-2 py-1.5 text-left text-xs font-medium text-[#a8423f] hover:bg-[#fbeeed] disabled:opacity-50"
+                  >
+                    Remove action
+                  </button>
+                </div>
+              )
+            )}
           </div>
         )
       })}
