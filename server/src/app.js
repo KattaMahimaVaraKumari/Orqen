@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import healthRoutes from './routes/health.routes.js';
 import workflowRoutes from './routes/workflow.routes.js';
+import runRoutes from './routes/run.routes.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
 
 const app = express();
@@ -21,6 +22,7 @@ app.use(express.urlencoded({ extended: true }));
 // Primary API Routes
 app.use('/api/health', healthRoutes);
 app.use('/api/workflows', workflowRoutes);
+app.use('/api/runs', runRoutes);
 
 // Root fallback informational message
 app.get('/', (req, res) => {
