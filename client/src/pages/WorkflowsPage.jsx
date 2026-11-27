@@ -1,9 +1,47 @@
 import React, { useState } from 'react'
-import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio } from 'lucide-react'
+import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2 } from 'lucide-react'
+import { runWorkflow } from '../services/workflowApi'
 
 export default function WorkflowsPage({ workflows = [], loading = false, error = '', onOpenStudio, onCreateWorkflow }) {
   const [filter, setFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
+  const [runningIds, setRunningIds] = useState(new Set())
+  const [notification, setNotification] = useState(null)
+
+  const showToast = (msg, isError = false) => {
+    setNotification({ message: msg, isError })
+    setTimeout(() => setNotification(null), 3000)
+  }
+
+  const handleRunWorkflow = async (e, wf) => {
+    e.stopPropagation()
+    const id = wf?.id
+    if (!id) {
+      showToast('Workflow ID is missing.', true)
+      return
+    }
+    if (runningIds.has(id)) return
+
+    setRunningIds((prev) => new Set(prev).add(id))
+    try {
+      const run = await runWorkflow(id)
+      if (run.status === 'succeeded') {
+        showToast(`"${wf.name}" executed successfully! All ${run.nodes?.length || 4} steps completed.`)
+      } else if (run.status === 'failed') {
+        showToast(`"${wf.name}" execution failed: ${run.error || 'Step failed'}`, true)
+      } else {
+        showToast(`"${wf.name}" finished with status: ${run.status}`)
+      }
+    } catch (err) {
+      showToast(`Execution failed: ${err.message}`, true)
+    } finally {
+      setRunningIds((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
+  }
 
   const filtered = workflows.filter(w => {
     if (filter !== 'all' && w.status.toLowerCase() !== filter) return false
@@ -12,7 +50,22 @@ export default function WorkflowsPage({ workflows = [], loading = false, error =
   })
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
+    <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none relative">
+      {/* Toast Notification Alert */}
+      {notification && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`absolute top-4 right-8 z-50 px-4 py-2.5 rounded-lg text-white text-xs font-medium animate-fade-in flex items-center gap-2 ${
+            notification.isError
+              ? 'bg-[#a8423f] shadow-[0_4px_16px_rgba(168,66,63,0.3)]'
+              : 'bg-[#365a43] shadow-[0_4px_16px_rgba(54,90,67,0.3)]'
+          }`}
+        >
+          <span>{notification.message}</span>
+        </div>
+      )}
+
       {/* Page Header */}
       <header className="h-20 px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0">
         <div>
@@ -129,14 +182,20 @@ export default function WorkflowsPage({ workflows = [], loading = false, error =
 
                   <div className="flex items-center gap-2">
                     <button 
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        alert(`Dry run executed for ${wf.name}`)
-                      }}
-                      className="px-3 py-1.5 rounded-[7px] bg-[#f1f4ee] hover:bg-[#365a43] hover:text-white text-[#252e29] border border-[#d8e0d0] text-xs font-medium transition cursor-pointer flex items-center gap-1.5"
+                      onClick={(e) => handleRunWorkflow(e, wf)}
+                      disabled={runningIds.has(wf.id)}
+                      className={`px-3 py-1.5 rounded-[7px] text-[#252e29] border border-[#d8e0d0] text-xs font-medium transition cursor-pointer flex items-center gap-1.5 ${
+                        runningIds.has(wf.id)
+                          ? 'bg-[#eef2f9] text-[#2563eb] border-[#c2d4f2] opacity-80 cursor-not-allowed'
+                          : 'bg-[#f1f4ee] hover:bg-[#365a43] hover:text-white'
+                      }`}
                     >
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>Run</span>
+                      {runningIds.has(wf.id) ? (
+                        <Loader2 className="w-3 h-3 animate-spin text-[#2563eb]" />
+                      ) : (
+                        <Play className="w-3 h-3 fill-current" />
+                      )}
+                      <span>{runningIds.has(wf.id) ? 'Running...' : 'Run'}</span>
                     </button>
                     <button 
                       onClick={(e) => {

@@ -230,7 +230,7 @@ export default function App() {
 
         {currentPage === 'runs' && (
           <RunsPage 
-            onOpenStudio={() => handleOpenStudioWithWorkflow()}
+            onOpenStudio={(wf) => handleOpenStudioWithWorkflow(wf)}
           />
         )}
 

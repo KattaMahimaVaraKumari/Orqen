@@ -51,6 +51,34 @@ export function saveWorkflowGraph(id, graph) {
   })
 }
 
+export async function runWorkflow(workflowId, triggerInput) {
+  const options = { method: 'POST' }
+  if (triggerInput !== undefined) {
+    options.body = JSON.stringify({ triggerInput })
+  }
+  const data = await request(`/api/workflows/${encodeURIComponent(workflowId)}/runs`, options)
+  return data.run
+}
+
+export async function getRun(runId) {
+  const data = await request(`/api/runs/${encodeURIComponent(runId)}`)
+  return data.run
+}
+
+export async function listRuns({ workflowId, limit } = {}) {
+  const params = new URLSearchParams()
+  if (workflowId !== undefined && workflowId !== null && workflowId !== '') {
+    params.set('workflowId', String(workflowId))
+  }
+  if (limit !== undefined && limit !== null && limit !== '') {
+    params.set('limit', String(limit))
+  }
+  const queryString = params.toString()
+  const path = queryString ? `/api/runs?${queryString}` : '/api/runs'
+  const data = await request(path)
+  return data.runs
+}
+
 export function toStudioWorkflow(workflow) {
   return {
     id: workflow.id,

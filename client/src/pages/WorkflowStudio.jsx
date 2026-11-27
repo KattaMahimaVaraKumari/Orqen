@@ -5,7 +5,7 @@ import WorkflowCanvas from '../components/WorkflowCanvas'
 import { IntentCapsule } from '../components/IntentCapsule'
 import StepConfiguration from '../components/StepConfiguration'
 import ExecutionMonitor from '../components/ExecutionMonitor'
-import { getWorkflowGraph, saveWorkflowGraph } from '../services/workflowApi'
+import { getWorkflowGraph, saveWorkflowGraph, runWorkflow } from '../services/workflowApi'
 
 function getInspectorStep(graph) {
   const condition = graph.nodes.find((node) => node.type === 'condition')
@@ -43,6 +43,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const [intentEditorOpen, setIntentEditorOpen] = useState(false)
   const [intentDraft, setIntentDraft] = useState('')
   const [savingIntent, setSavingIntent] = useState(false)
+  const [isRunning, setIsRunning] = useState(false)
+  const [latestRun, setLatestRun] = useState(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -164,8 +166,34 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     setTimeout(() => setNotification(null), 3000)
   }
 
-  const handleRunWorkflow = () => {
-    showToast(`Dry run started for "${workflow?.title || 'Workflow'}"... All 4 steps passed.`)
+  const handleRunWorkflow = async () => {
+    if (!workflowId) {
+      showToast('Please save this workflow before running.')
+      return
+    }
+    if (isRunning) return
+
+    setIsRunning(true)
+    try {
+      const run = await runWorkflow(workflowId)
+      if (!mountedRef.current) return
+      setLatestRun(run)
+      if (run.status === 'succeeded') {
+        showToast(`Workflow executed successfully! All ${run.nodes?.length || 4} steps completed.`)
+      } else if (run.status === 'failed') {
+        showToast(`Workflow execution failed: ${run.error || 'Step failed'}`)
+      } else {
+        showToast(`Workflow finished with status: ${run.status}`)
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        showToast(`Execution failed: ${err.message}`)
+      }
+    } finally {
+      if (mountedRef.current) {
+        setIsRunning(false)
+      }
+    }
   }
 
   const handleShare = () => {
@@ -279,6 +307,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
       <WorkflowHeader 
         workflowTitle={workflow?.title || "Deployment guardian"}
         status={workflow?.status || "Draft"}
+        isRunning={isRunning}
         onRunWorkflow={handleRunWorkflow}
         onShare={handleShare}
       />
@@ -339,7 +368,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
           </div>
 
           {/* Bottom Execution Monitor Toggle & Drawer */}
-          <ExecutionMonitor defaultExpanded={false} />
+          <ExecutionMonitor latestRun={latestRun} isRunning={isRunning} defaultExpanded={false} />
         </div>
 
         {/* Right Step Configuration Inspector (Figma: 320px) */}

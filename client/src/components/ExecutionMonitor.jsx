@@ -1,15 +1,51 @@
-import React, { useState } from 'react'
-import { Check, ChevronUp, ChevronDown, ArrowUpRight, Play } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { Check, XCircle, Minus, ChevronUp, ChevronDown, ArrowUpRight, Loader2 } from 'lucide-react'
 
-export default function ExecutionMonitor({ executions = [], defaultExpanded = false }) {
+function formatDuration(startedAt, finishedAt) {
+  if (!startedAt) return '—'
+  const start = new Date(startedAt).getTime()
+  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now()
+  const ms = Math.max(0, end - start)
+  if (ms < 1000) return `${ms} ms`
+  return `${(ms / 1000).toFixed(2)} s`
+}
+
+function formatTime(timestamp) {
+  if (!timestamp) return '—'
+  try {
+    const d = new Date(timestamp)
+    return d.toLocaleTimeString([], { hour12: false })
+  } catch {
+    return '—'
+  }
+}
+
+export default function ExecutionMonitor({ latestRun = null, isRunning = false, defaultExpanded = false }) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded)
 
-  const steps = [
-    { name: 'Deployment status', type: 'Trigger', status: 'Succeeded', duration: '12 ms', time: '14:32:01' },
-    { name: 'Production failure?', type: 'Condition', status: 'Succeeded', duration: '3 ms', time: '14:32:01' },
-    { name: 'Notify #engineering', type: 'Slack action', status: 'Succeeded', duration: '184 ms', time: '14:32:01' },
-    { name: 'Create Linear incident issue', type: 'Linear action', status: 'Succeeded', duration: '312 ms', time: '14:32:02' },
-  ]
+  useEffect(() => {
+    if (latestRun) {
+      setIsExpanded(true)
+    }
+  }, [latestRun])
+
+  const nodes = latestRun?.nodes || []
+  const hasRun = Boolean(latestRun)
+
+  const overallStatus = isRunning
+    ? 'Running...'
+    : latestRun?.status === 'succeeded'
+      ? 'Latest: Succeeded'
+      : latestRun?.status === 'failed'
+        ? 'Latest: Failed'
+        : latestRun?.status === 'interrupted'
+          ? 'Latest: Interrupted'
+          : 'Idle'
+
+  const overallDuration = formatDuration(latestRun?.startedAt, latestRun?.finishedAt)
+  const stepsSummary = hasRun
+    ? `${nodes.filter((n) => n.status === 'succeeded').length}/${nodes.length} steps`
+    : 'No runs recorded'
 
   return (
     <div className={`bg-[#fdfffc] border-t border-[#e3e7df] flex flex-col shrink-0 select-none transition-all duration-300 z-20 shadow-[0_-2px_12px_rgba(0,0,0,0.03)] ${
@@ -28,14 +64,30 @@ export default function ExecutionMonitor({ executions = [], defaultExpanded = fa
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#eef2ea] text-[#365a43] border border-[#c9d2c2]">
-            <Check className="w-3 h-3 text-[#365a43]" />
-            <span>Latest: Succeeded</span>
+          <div className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+            isRunning
+              ? 'bg-[#eef2f9] text-[#2563eb] border-[#c2d4f2]'
+              : latestRun?.status === 'succeeded'
+                ? 'bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]'
+                : latestRun?.status === 'failed'
+                  ? 'bg-[#fbeeed] text-[#a8423f] border-[#f1cbc9]'
+                  : 'bg-[#f7f8f5] text-[#747f70] border-[#e3e7df]'
+          }`}>
+            {isRunning ? (
+              <Loader2 className="w-3 h-3 animate-spin text-[#2563eb]" />
+            ) : latestRun?.status === 'succeeded' ? (
+              <Check className="w-3 h-3 text-[#365a43]" />
+            ) : latestRun?.status === 'failed' ? (
+              <XCircle className="w-3 h-3 text-[#a8423f]" />
+            ) : null}
+            <span>{overallStatus}</span>
           </div>
 
-          <span className="text-[11px] text-[#747f70] font-mono hidden sm:inline">
-            511 ms total · 4/4 steps
-          </span>
+          {hasRun && (
+            <span className="text-[11px] text-[#747f70] font-mono hidden sm:inline">
+              {overallDuration} total · {stepsSummary}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-3">
@@ -55,33 +107,79 @@ export default function ExecutionMonitor({ executions = [], defaultExpanded = fa
       {/* Collapsible Steps Table */}
       {isExpanded && (
         <div className="flex-1 overflow-y-auto border-t border-[#e3e7df]">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#e3e7df] text-[10px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
-                <th className="py-1.5 px-6">Step</th>
-                <th className="py-1.5 px-4">Type</th>
-                <th className="py-1.5 px-4">Status</th>
-                <th className="py-1.5 px-4">Latency</th>
-                <th className="py-1.5 px-6 text-right">Time</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#e3e7df]">
-              {steps.map((st, i) => (
-                <tr key={i} className="hover:bg-[#f1f4ee]/50 transition-colors">
-                  <td className="py-1.5 px-6 font-medium text-[#252e29] text-xs">{st.name}</td>
-                  <td className="py-1.5 px-4 font-mono text-[11px] text-[#576558]">{st.type}</td>
-                  <td className="py-1.5 px-4">
-                    <span className="inline-flex items-center gap-1 text-[#365a43] font-medium text-[11px]">
-                      <Check className="w-3 h-3" />
-                      <span>{st.status}</span>
-                    </span>
-                  </td>
-                  <td className="py-1.5 px-4 font-mono text-[11px] text-[#747f70]">{st.duration}</td>
-                  <td className="py-1.5 px-6 text-right font-mono text-[11px] text-[#747f70]">{st.time}</td>
+          {!hasRun ? (
+            <div className="h-full flex items-center justify-center p-4 text-xs text-[#747f70]">
+              <span>No executions recorded yet. Click &quot;Run workflow&quot; to execute this workflow.</span>
+            </div>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#e3e7df] text-[10px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
+                  <th className="py-1.5 px-6">Step</th>
+                  <th className="py-1.5 px-4">Status</th>
+                  <th className="py-1.5 px-4">Latency</th>
+                  <th className="py-1.5 px-4">Detail</th>
+                  <th className="py-1.5 px-6 text-right">Time</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-[#e3e7df]">
+                {nodes.map((node) => {
+                  const isSucceeded = node.status === 'succeeded'
+                  const isFailed = node.status === 'failed'
+                  const isSkipped = node.status === 'skipped'
+                  const isNodeRunning = node.status === 'running'
+                  const duration = formatDuration(node.startedAt, node.finishedAt)
+                  const time = formatTime(node.startedAt || latestRun?.startedAt)
+
+                  return (
+                    <tr key={node.nodeId} className="hover:bg-[#f1f4ee]/50 transition-colors">
+                      <td className="py-1.5 px-6 font-medium text-[#252e29] text-xs">
+                        {node.label}
+                      </td>
+                      <td className="py-1.5 px-4">
+                        <span className={`inline-flex items-center gap-1 font-medium text-[11px] ${
+                          isSucceeded
+                            ? 'text-[#365a43]'
+                            : isFailed
+                              ? 'text-[#a8423f]'
+                              : isSkipped
+                                ? 'text-[#747f70]'
+                                : 'text-[#2563eb]'
+                        }`}>
+                          {isNodeRunning && <Loader2 className="w-3 h-3 animate-spin text-[#2563eb]" />}
+                          {isSucceeded && <Check className="w-3 h-3 text-[#365a43]" />}
+                          {isFailed && <XCircle className="w-3 h-3 text-[#a8423f]" />}
+                          {isSkipped && <Minus className="w-3 h-3 text-[#747f70]" />}
+                          <span className="capitalize">{node.status}</span>
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-4 font-mono text-[11px] text-[#747f70]">
+                        {duration}
+                      </td>
+                      <td className="py-1.5 px-4 font-mono text-[11px] text-[#576558] max-w-[240px] truncate">
+                        {node.error ? (
+                          <span className="text-[#a8423f]">{node.error}</span>
+                        ) : node.output?.detail ? (
+                          String(node.output.detail)
+                        ) : node.output?.channel ? (
+                          `Sent to ${node.output.channel}`
+                        ) : node.output?.issueKey ? (
+                          `Issue ${node.output.issueKey}`
+                        ) : node.output?.event ? (
+                          node.output.event
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-1.5 px-6 text-right font-mono text-[11px] text-[#747f70]">
+                        {time}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </div>

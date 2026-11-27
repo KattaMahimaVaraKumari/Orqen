@@ -1,10 +1,11 @@
 import React from 'react'
-import { ChevronRight, Check, Share2, Play, MoreHorizontal } from 'lucide-react'
+import { ChevronRight, Check, Share2, Play, MoreHorizontal, Loader2 } from 'lucide-react'
 
 export default function WorkflowHeader({ 
   workflowTitle = "Deployment guardian", 
   status = "Draft",
   isSaved = true,
+  isRunning = false,
   onRunWorkflow,
   onShare
 }) {
@@ -42,10 +43,17 @@ export default function WorkflowHeader({
         {/* Primary Run Workflow Button (Figma Forest Green #365a43) */}
         <button 
           onClick={onRunWorkflow}
-          className="px-3.5 py-1.5 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-1.5"
+          disabled={isRunning}
+          className={`px-3.5 py-1.5 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-1.5 ${
+            isRunning ? 'opacity-70 cursor-not-allowed hover:bg-[#365a43]' : ''
+          }`}
         >
-          <Play className="w-3 h-3 fill-current" />
-          <span>Run workflow</span>
+          {isRunning ? (
+            <Loader2 className="w-3 h-3 animate-spin" />
+          ) : (
+            <Play className="w-3 h-3 fill-current" />
+          )}
+          <span>{isRunning ? 'Running...' : 'Run workflow'}</span>
         </button>
 
         {/* More Options */}

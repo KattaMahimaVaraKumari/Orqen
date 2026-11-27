@@ -1,21 +1,102 @@
-import React, { useState } from 'react'
-import { Check, XCircle, ArrowUpRight, Search, Filter, RefreshCw, Terminal } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { Check, XCircle, RefreshCw, Loader2, Minus } from 'lucide-react'
+import { listRuns } from '../services/workflowApi'
+
+function formatDuration(startedAt, finishedAt) {
+  if (!startedAt) return '—'
+  const start = new Date(startedAt).getTime()
+  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now()
+  const ms = Math.max(0, end - start)
+  if (ms < 1000) return `${ms} ms`
+  return `${(ms / 1000).toFixed(2)} s`
+}
+
+function formatTimestamp(timestamp) {
+  if (!timestamp) return '—'
+  try {
+    const d = new Date(timestamp)
+    const now = new Date()
+    const isToday = d.toDateString() === now.toDateString()
+    const timeStr = d.toLocaleTimeString([], { hour12: false })
+    if (isToday) {
+      return `Today, ${timeStr}`
+    }
+    const yesterday = new Date(now)
+    yesterday.setDate(now.getDate() - 1)
+    if (d.toDateString() === yesterday.toDateString()) {
+      return `Yesterday, ${timeStr}`
+    }
+    return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${timeStr}`
+  } catch {
+    return '—'
+  }
+}
+
+function formatTriggerLabel(triggerInput) {
+  if (!triggerInput || typeof triggerInput !== 'object') return 'Manual'
+  if (triggerInput.deployment) {
+    return 'deployment.status'
+  }
+  const keys = Object.keys(triggerInput)
+  if (keys.length > 0) {
+    return keys[0]
+  }
+  return 'Manual'
+}
 
 export default function RunsPage({ onOpenStudio }) {
   const [filter, setFilter] = useState('all')
+  const [runs, setRuns] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState('')
 
-  const runs = [
-    { id: 'run-9104', workflow: 'Deployment guardian', trigger: 'GitHub deployment_status', status: 'Succeeded', duration: '511 ms', startedAt: 'Today, 14:32:01', steps: '4/4 completed' },
-    { id: 'run-9103', workflow: 'PR review assistant', trigger: 'GitHub pull_request.opened', status: 'Succeeded', duration: '2.14 s', startedAt: 'Today, 14:18:24', steps: '6/6 completed' },
-    { id: 'run-9102', workflow: 'Daily standup digest', trigger: 'Schedule', status: 'Succeeded', duration: '840 ms', startedAt: 'Today, 09:00:03', steps: '3/3 completed' },
-    { id: 'run-9101', workflow: 'Deployment guardian', trigger: 'GitHub deployment_status', status: 'Succeeded', duration: '492 ms', startedAt: 'Today, 08:44:12', steps: '4/4 completed' },
-    { id: 'run-9100', workflow: 'Security vulnerability triager', trigger: 'Dependabot webhook', status: 'Failed', duration: '1.45 s', startedAt: 'Yesterday, 19:12:40', steps: 'Step 4 failed: Slack webhook 404' },
-    { id: 'run-9099', workflow: 'Database backup verification', trigger: 'Schedule', status: 'Succeeded', duration: '3.12 s', startedAt: 'Yesterday, 03:00:15', steps: '5/5 completed' },
-  ]
+  const fetchRuns = async (isManual = false) => {
+    if (isManual) {
+      setRefreshing(true)
+    } else {
+      setLoading(true)
+    }
+    setError('')
+    try {
+      const data = await listRuns({ limit: 50 })
+      setRuns(data || [])
+    } catch (err) {
+      setError(err.message || 'Could not load execution history')
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }
 
-  const filteredRuns = runs.filter(r => {
-    if (filter === 'success') return r.status === 'Succeeded'
-    if (filter === 'failed') return r.status === 'Failed'
+  useEffect(() => {
+    let active = true
+    listRuns({ limit: 50 })
+      .then((data) => {
+        if (active) {
+          setRuns(data || [])
+          setError('')
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err.message || 'Could not load execution history')
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const filteredRuns = runs.filter((r) => {
+    if (filter === 'success') return r.status === 'succeeded'
+    if (filter === 'failed') return r.status === 'failed' || r.status === 'interrupted'
     return true
   })
 
@@ -38,11 +119,12 @@ export default function RunsPage({ onOpenStudio }) {
         </div>
 
         <button 
-          onClick={() => alert("Refreshed execution stream")}
-          className="px-3.5 py-2 rounded-[7px] bg-[#fdfffc] hover:bg-[#f1f4ee] text-[#252e29] border border-[#e3e7df] text-xs font-medium transition cursor-pointer flex items-center gap-1.5"
+          onClick={() => fetchRuns(true)}
+          disabled={loading || refreshing}
+          className="px-3.5 py-2 rounded-[7px] bg-[#fdfffc] hover:bg-[#f1f4ee] text-[#252e29] border border-[#e3e7df] text-xs font-medium transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
         >
-          <RefreshCw className="w-3.5 h-3.5 text-[#747f70]" />
-          <span>Refresh</span>
+          <RefreshCw className={`w-3.5 h-3.5 text-[#747f70] ${refreshing ? 'animate-spin' : ''}`} />
+          <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
         </button>
       </header>
 
@@ -65,53 +147,86 @@ export default function RunsPage({ onOpenStudio }) {
         </div>
 
         <div className="text-xs text-[#747f70] font-mono">
-          Showing {filteredRuns.length} runs
+          Showing {filteredRuns.length} {filteredRuns.length === 1 ? 'run' : 'runs'}
         </div>
       </div>
 
       {/* Runs Table */}
       <div className="px-8 pb-8 max-w-6xl w-full">
         <div className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#e3e7df] text-[11px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
-                <th className="py-3 px-6">Run ID</th>
-                <th className="py-3 px-4">Workflow</th>
-                <th className="py-3 px-4">Trigger</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Duration</th>
-                <th className="py-3 px-4">Steps</th>
-                <th className="py-3 px-6 text-right">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#e3e7df]">
-              {filteredRuns.map((r) => {
-                const isSuccess = r.status === 'Succeeded'
-                return (
-                  <tr 
-                    key={r.id} 
-                    onClick={onOpenStudio}
-                    className="hover:bg-[#f1f4ee]/50 transition-colors cursor-pointer"
-                  >
-                    <td className="py-3 px-6 font-mono text-[11px] text-[#252e29] font-medium">{r.id}</td>
-                    <td className="py-3 px-4 font-semibold text-[#252e29]">{r.workflow}</td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-[#576558]">{r.trigger}</td>
-                    <td className="py-3 px-4">
-                      <span className={`inline-flex items-center gap-1 font-medium text-[11px] ${
-                        isSuccess ? 'text-[#365a43]' : 'text-[#a8423f]'
-                      }`}>
-                        {isSuccess ? <Check className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                        <span>{r.status}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-[#747f70]">{r.duration}</td>
-                    <td className="py-3 px-4 text-[#576558]">{r.steps}</td>
-                    <td className="py-3 px-6 text-right font-mono text-[11px] text-[#747f70]">{r.startedAt}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+          {loading ? (
+            <div className="p-8 flex items-center justify-center gap-2 text-xs text-[#747f70]">
+              <Loader2 className="w-4 h-4 animate-spin text-[#365a43]" />
+              <span>Loading execution history...</span>
+            </div>
+          ) : error ? (
+            <div className="p-8 text-center text-xs text-[#a8423f]">
+              <p className="font-semibold mb-1">Failed to load execution records</p>
+              <p className="text-[#576558] mb-3">{error}</p>
+              <button
+                onClick={() => fetchRuns(false)}
+                className="px-3 py-1.5 rounded-[7px] bg-[#f1f4ee] hover:bg-[#365a43] hover:text-white text-[#252e29] border border-[#d8e0d0] text-xs font-medium transition cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          ) : filteredRuns.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#747f70]">
+              <p className="font-medium text-[#252e29] mb-1">No execution runs found</p>
+              <p>Run a workflow from Workflow Studio or the Workflows page to generate records.</p>
+            </div>
+          ) : (
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#e3e7df] text-[11px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
+                  <th className="py-3 px-6">Run ID</th>
+                  <th className="py-3 px-4">Workflow</th>
+                  <th className="py-3 px-4">Trigger</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4">Duration</th>
+                  <th className="py-3 px-4">Steps</th>
+                  <th className="py-3 px-6 text-right">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e3e7df]">
+                {filteredRuns.map((r) => {
+                  const isSuccess = r.status === 'succeeded'
+                  const isFailed = r.status === 'failed' || r.status === 'interrupted'
+                  const duration = formatDuration(r.startedAt, r.finishedAt)
+                  const timestamp = formatTimestamp(r.startedAt)
+                  const trigger = formatTriggerLabel(r.triggerInput)
+                  const stepLabel = r.nodeCount ? `${r.nodeCount} steps` : '—'
+
+                  return (
+                    <tr
+                      key={r.id}
+                      onClick={() => onOpenStudio?.({ id: r.workflowId, name: r.workflowName })}
+                      className="hover:bg-[#f1f4ee]/50 transition-colors cursor-pointer"
+                    >
+                      <td className="py-3 px-6 font-mono text-[11px] text-[#252e29] font-medium" title={r.id}>
+                        {r.id.length > 12 ? `${r.id.slice(0, 8)}…` : r.id}
+                      </td>
+                      <td className="py-3 px-4 font-semibold text-[#252e29]">{r.workflowName}</td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-[#576558]">{trigger}</td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex items-center gap-1 font-medium text-[11px] capitalize ${
+                          isSuccess ? 'text-[#365a43]' : isFailed ? 'text-[#a8423f]' : 'text-[#747f70]'
+                        }`}>
+                          {isSuccess && <Check className="w-3.5 h-3.5" />}
+                          {isFailed && <XCircle className="w-3.5 h-3.5" />}
+                          {!isSuccess && !isFailed && <Minus className="w-3.5 h-3.5" />}
+                          <span>{r.status}</span>
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-[11px] text-[#747f70]">{duration}</td>
+                      <td className="py-3 px-4 text-[#576558]">{r.error ? <span className="text-[#a8423f] truncate block max-w-[180px]">{r.error}</span> : stepLabel}</td>
+                      <td className="py-3 px-6 text-right font-mono text-[11px] text-[#747f70]">{timestamp}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
     </div>
