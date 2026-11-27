@@ -14,6 +14,68 @@ export class GraphValidationError extends Error {
   }
 }
 
+const LEGACY_DEFAULT_CONDITION = {
+  field: 'deployment.environment',
+  operator: 'equals',
+  value: 'production',
+};
+
+/**
+ * Previous default graph, before the condition checked a real failure state.
+ * Used only to recognize untouched saved copies. Not a graph we create anymore.
+ */
+export function createLegacyDefaultWorkflowGraph() {
+  const graph = createDefaultWorkflowGraph();
+  const condition = graph.nodes.find((node) => node.id === 'step-2');
+  condition.config = { ...LEGACY_DEFAULT_CONDITION };
+  return graph;
+}
+
+function asPlain(value) {
+  if (value && typeof value.toObject === 'function') {
+    return value.toObject({ virtuals: false, versionKey: false });
+  }
+  return value;
+}
+
+function presentEntries(value) {
+  const plain = asPlain(value);
+  if (!plain || typeof plain !== 'object' || Array.isArray(plain)) return null;
+  return Object.entries(plain).filter(([, entry]) => entry !== undefined && entry !== null);
+}
+
+function samePlainValue(left, right) {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    return left.every((item, index) => samePlainValue(item, right[index]));
+  }
+  const leftEntries = presentEntries(left);
+  const rightEntries = presentEntries(right);
+  if (leftEntries && rightEntries) {
+    if (leftEntries.length !== rightEntries.length) return false;
+    const rightMap = new Map(rightEntries);
+    return leftEntries.every(([key, entry]) => rightMap.has(key) && samePlainValue(entry, rightMap.get(key)));
+  }
+  return Object.is(left, right);
+}
+
+/**
+ * True only when the saved graph is still an exact copy of the old default,
+ * including the environment-only condition. Any extra or changed field returns false.
+ */
+export function isUntouchedLegacyDefaultGraph(graph) {
+  const candidate = asPlain(graph);
+  const legacy = createLegacyDefaultWorkflowGraph();
+  if (!candidate || !samePlainValue(
+    { nodes: candidate.nodes, edges: candidate.edges },
+    { nodes: legacy.nodes, edges: legacy.edges }
+  )) {
+    return false;
+  }
+  const topLevel = presentEntries(candidate);
+  return Array.isArray(topLevel) && topLevel.every(([key]) => key === 'nodes' || key === 'edges');
+}
+
 export function createDefaultWorkflowGraph() {
   return {
     nodes: [
@@ -33,9 +95,9 @@ export function createDefaultWorkflowGraph() {
         label: 'Production failure?',
         position: { x: 360, y: 190 },
         config: {
-          field: 'deployment.environment',
+          field: 'deployment.state',
           operator: 'equals',
-          value: 'production',
+          value: 'failure',
         },
       },
       {

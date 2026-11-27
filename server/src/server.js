@@ -2,7 +2,8 @@ import './config/env.js';
 import app from './app.js';
 import mongoose from 'mongoose';
 import { connectDB } from './config/db.js';
-import { ensureWorkflowGraphs, seedWorkflowsIfEmpty } from './services/seedWorkflows.js';
+import { interruptStaleRuns } from './services/executionEngine.js';
+import { ensureWorkflowGraphs, migrateUntouchedDefaultConditions, seedWorkflowsIfEmpty } from './services/seedWorkflows.js';
 
 const PORT = process.env.PORT || 5000;
 
@@ -11,6 +12,11 @@ if (dbConnected) {
   try {
     await seedWorkflowsIfEmpty();
     await ensureWorkflowGraphs();
+    await migrateUntouchedDefaultConditions();
+    const interrupted = await interruptStaleRuns();
+    if (interrupted > 0) {
+      console.log(`[Database] Marked ${interrupted} unfinished run${interrupted === 1 ? '' : 's'} as interrupted.`);
+    }
   } catch (err) {
     console.warn(`[Database] Workflow seed skipped: ${err.message}`);
   }

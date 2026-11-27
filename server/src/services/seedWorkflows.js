@@ -1,5 +1,5 @@
 import Workflow from '../models/workflow.model.js';
-import { createDefaultWorkflowGraph } from './workflowGraph.js';
+import { createDefaultWorkflowGraph, isUntouchedLegacyDefaultGraph } from './workflowGraph.js';
 
 const GUARDIAN_INTENT =
   'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.';
@@ -104,4 +104,48 @@ export async function ensureWorkflowGraphs() {
   if (result.modifiedCount > 0) {
     console.log(`[Database] Added default graphs to ${result.modifiedCount} existing workflows.`);
   }
+}
+
+const FAILURE_CONDITION = {
+  field: 'deployment.state',
+  operator: 'equals',
+  value: 'failure',
+};
+
+/**
+ * Replace the old environment-only condition only on graphs that still match
+ * the untouched previous default. Customized graphs are left unchanged.
+ * updatedAt is preserved so workflow list order stays the same.
+ */
+export async function migrateUntouchedDefaultConditions() {
+  const candidates = await Workflow.find({
+    'graph.nodes': {
+      $elemMatch: {
+        id: 'step-2',
+        type: 'condition',
+        'config.field': 'deployment.environment',
+        'config.operator': 'equals',
+        'config.value': 'production',
+      },
+    },
+  });
+
+  let updated = 0;
+  for (const workflow of candidates) {
+    if (!isUntouchedLegacyDefaultGraph(workflow.graph)) continue;
+    const graph = workflow.graph.toObject({ virtuals: false, versionKey: false });
+    const condition = graph.nodes.find((node) => node.id === 'step-2');
+    condition.config = { ...FAILURE_CONDITION };
+    await Workflow.updateOne(
+      { _id: workflow._id },
+      { $set: { graph } },
+      { timestamps: false }
+    );
+    updated += 1;
+  }
+
+  if (updated > 0) {
+    console.log(`[Database] Updated the failure condition on ${updated} untouched default workflow graph${updated === 1 ? '' : 's'}.`);
+  }
+  return updated;
 }

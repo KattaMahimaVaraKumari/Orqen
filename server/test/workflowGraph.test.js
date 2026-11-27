@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createDefaultWorkflowGraph,
+  createLegacyDefaultWorkflowGraph,
   GraphValidationError,
+  isUntouchedLegacyDefaultGraph,
   validateWorkflowGraph,
 } from '../src/services/workflowGraph.js';
 
@@ -26,6 +28,26 @@ test('default graph preserves the four canvas nodes, positions, and branches', (
   assert.ok(graph.edges.filter((edge) => edge.source === 'step-2').every(
     (edge) => edge.sourceHandle === 'match'
   ));
+  assert.deepEqual(graph.nodes[1].config, {
+    field: 'deployment.state',
+    operator: 'equals',
+    value: 'failure',
+  });
+});
+
+test('legacy default detection only matches the untouched environment condition', () => {
+  const legacy = createLegacyDefaultWorkflowGraph();
+  assert.equal(legacy.nodes[1].config.field, 'deployment.environment');
+  assert.equal(isUntouchedLegacyDefaultGraph(legacy), true);
+  assert.equal(isUntouchedLegacyDefaultGraph(createDefaultWorkflowGraph()), false);
+
+  const customized = createLegacyDefaultWorkflowGraph();
+  customized.nodes[2].config.channel = '#ops';
+  assert.equal(isUntouchedLegacyDefaultGraph(customized), false);
+
+  const extraField = createLegacyDefaultWorkflowGraph();
+  extraField.nodes[1].note = 'edited';
+  assert.equal(isUntouchedLegacyDefaultGraph(extraField), false);
 });
 
 test('graph validation rejects malformed or unsafe graphs', async (t) => {
