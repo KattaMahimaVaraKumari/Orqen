@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import WorkflowHeader from '../components/WorkflowHeader'
 import EditorToolbar from '../components/EditorToolbar'
 import WorkflowCanvas from '../components/WorkflowCanvas'
@@ -125,8 +125,15 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const [graphLoadError, setGraphLoadError] = useState('')
   const [graphSaving, setGraphSaving] = useState(false)
   const [graphSaveError, setGraphSaveError] = useState('')
+  const [graphSaveStatus, setGraphSaveStatus] = useState('saved')
+  const [invalidConfiguration, setInvalidConfiguration] = useState(null)
   const graphRef = useRef(null)
   const savedGraphRef = useRef(null)
+  const failedGraphCandidateRef = useRef(null)
+  const failedGraphVersionRef = useRef(null)
+  const graphSaveStatusRef = useRef('saved')
+  const graphSaveErrorRef = useRef('')
+  const invalidConfigurationRef = useRef(null)
   const graphLoadVersionRef = useRef(0)
   const graphVersionRef = useRef(0)
   const savedGraphVersionRef = useRef(0)
@@ -142,6 +149,20 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const [isRunning, setIsRunning] = useState(false)
   const [latestRun, setLatestRun] = useState(null)
 
+  const updateGraphSaveStatus = (status) => {
+    graphSaveStatusRef.current = status
+    setGraphSaveStatus(status)
+  }
+  const updateGraphSaveError = (error) => {
+    graphSaveErrorRef.current = error
+    setGraphSaveError(error)
+  }
+  const handleConfigurationValidationChange = useCallback((nodeId, error) => {
+    const invalid = error ? { nodeId, error } : null
+    invalidConfigurationRef.current = invalid
+    setInvalidConfiguration(invalid)
+  }, [])
+
   useEffect(() => {
     mountedRef.current = true
     return () => {
@@ -154,9 +175,14 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     const requestVersion = ++graphLoadVersionRef.current
     graphRef.current = null
     savedGraphRef.current = null
+    failedGraphCandidateRef.current = null
+    failedGraphVersionRef.current = null
+    invalidConfigurationRef.current = null
+    setInvalidConfiguration(null)
     setGraph(null)
     setGraphLoadError('')
-    setGraphSaveError('')
+    updateGraphSaveError('')
+    updateGraphSaveStatus('saved')
     setGraphLoading(Boolean(workflowId))
     graphVersionRef.current = 0
     savedGraphVersionRef.current = 0
@@ -175,6 +201,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
         if (!active || requestVersion !== graphLoadVersionRef.current) return
         graphRef.current = data.graph
         savedGraphRef.current = data.graph
+        failedGraphCandidateRef.current = null
+        failedGraphVersionRef.current = null
         setGraph(data.graph)
         setSelectedStep(getInspectorStep(data.graph))
         setGraphLoadError('')
@@ -199,29 +227,38 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     if (!workflowId) return
     const validationError = getGraphStructureError(nextGraph)
     if (validationError) {
-      setGraphSaveError(validationError)
+      updateGraphSaveError(validationError)
+      updateGraphSaveStatus('failed')
       throw new Error(validationError)
     }
+    failedGraphCandidateRef.current = null
+    failedGraphVersionRef.current = null
     graphRef.current = nextGraph
     setGraph(nextGraph)
-    setGraphSaveError('')
+    updateGraphSaveError('')
+    updateGraphSaveStatus('unsaved')
     const version = ++graphVersionRef.current
 
     const saveRequest = saveQueueRef.current.then(async () => {
         if (version <= savedGraphVersionRef.current) return
+        if (failedGraphVersionRef.current === graphVersionRef.current) return
         const graphToSave = graphRef.current
         const versionToSave = graphVersionRef.current
         if (!graphToSave) return
         if (mountedRef.current) setGraphSaving(true)
+        updateGraphSaveStatus('saving')
 
         try {
           const data = await saveWorkflowGraph(workflowId, graphToSave)
           savedGraphVersionRef.current = versionToSave
           savedGraphRef.current = data.graph
           if (mountedRef.current && versionToSave === graphVersionRef.current) {
+            failedGraphCandidateRef.current = null
+            failedGraphVersionRef.current = null
             graphRef.current = data.graph
             setGraph(data.graph)
-            setGraphSaveError('')
+            updateGraphSaveError('')
+            updateGraphSaveStatus('saved')
             setSelectedStep((currentStep) => {
               if (!currentStep) return currentStep
               const savedNode = data.graph.nodes.find((node) => node.id === currentStep.id)
@@ -233,22 +270,15 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
                 detail: savedNode.config.detail || '',
               }
             })
+          } else if (mountedRef.current) {
+            updateGraphSaveStatus('unsaved')
           }
         } catch (error) {
-          if (mountedRef.current && versionToSave === graphVersionRef.current && savedGraphRef.current) {
-            graphRef.current = savedGraphRef.current
-            setGraph(savedGraphRef.current)
-            setSelectedStep((currentStep) => {
-              if (!currentStep) return currentStep
-              const savedNode = savedGraphRef.current.nodes.find((node) => node.id === currentStep.id)
-              if (!savedNode) return getInspectorStep(savedGraphRef.current)
-              return {
-                ...currentStep,
-                ...savedNode,
-                title: savedNode.label,
-                detail: savedNode.config.detail || '',
-              }
-            })
+          if (mountedRef.current && versionToSave === graphVersionRef.current) {
+            failedGraphCandidateRef.current = graphToSave
+            failedGraphVersionRef.current = versionToSave
+            updateGraphSaveError(error.message || 'Could not save workflow graph.')
+            updateGraphSaveStatus('failed')
           }
           throw error
         } finally {
@@ -256,9 +286,10 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
         }
       })
     saveQueueRef.current = saveRequest.catch((error) => {
-        if (mountedRef.current) {
+        if (mountedRef.current && failedGraphVersionRef.current === graphVersionRef.current) {
           setGraphSaving(false)
-          setGraphSaveError(error.message || 'Could not save workflow graph.')
+          updateGraphSaveError(error.message || 'Could not save workflow graph.')
+          updateGraphSaveStatus('failed')
         }
       })
     return saveRequest
@@ -342,6 +373,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
       edges: currentGraph.edges.filter((edge) => edge.source !== nodeId && edge.target !== nodeId),
     }
     if (selectedStep?.id === nodeId) {
+      invalidConfigurationRef.current = null
+      setInvalidConfiguration(null)
       setSelectedStep(getInspectorStep(nextGraph))
     }
 
@@ -365,8 +398,14 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
         if (!mountedRef.current || requestVersion !== graphLoadVersionRef.current) return
         graphRef.current = data.graph
         savedGraphRef.current = data.graph
+        failedGraphCandidateRef.current = null
+        failedGraphVersionRef.current = null
+        graphVersionRef.current = 0
+        savedGraphVersionRef.current = 0
         setGraph(data.graph)
         setSelectedStep(getInspectorStep(data.graph))
+        updateGraphSaveError('')
+        updateGraphSaveStatus('saved')
       })
       .catch((error) => {
         if (mountedRef.current && requestVersion === graphLoadVersionRef.current) {
@@ -378,6 +417,18 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
           setGraphLoading(false)
         }
       })
+  }
+
+  const handleRetryGraphSave = () => {
+    const failedCandidate = failedGraphCandidateRef.current
+    if (failedCandidate) {
+      handleGraphChange(failedCandidate).catch((error) => {
+        showToast(`Could not retry saving workflow graph: ${error.message}`)
+      })
+      return
+    }
+
+    handleRetryGraphLoad()
   }
 
   const handleAddAction = async (actionType) => {
@@ -456,6 +507,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
       description: 'Configured mock action.',
       detail: newNode.config.detail,
     })
+    invalidConfigurationRef.current = null
+    setInvalidConfiguration(null)
     setShowInspector(true)
 
     try {
@@ -472,11 +525,27 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   }
 
   const handleRunWorkflow = async () => {
-    if (!workflowId) {
-      showToast('Please save this workflow before running.')
+    const runBlockedReason = !workflowId
+      ? 'Save this workflow before running.'
+      : graphLoading
+        ? 'Wait for the workflow graph to finish loading.'
+        : graphLoadError
+          ? 'Reload the workflow graph before running.'
+        : invalidConfigurationRef.current
+          ? `Fix the invalid configuration for ${selectedStep?.title || 'the selected node'} before running.`
+          : graphSaveStatusRef.current === 'failed' || graphSaveErrorRef.current
+            ? 'Resolve the graph save error before running.'
+            : graphSaving
+              || graphSaveStatusRef.current === 'unsaved'
+              || graphSaveStatusRef.current === 'saving'
+              || graphVersionRef.current > savedGraphVersionRef.current
+              ? 'Wait for graph changes to finish saving before running.'
+              : ''
+    if (isRunning) return
+    if (runBlockedReason) {
+      showToast(runBlockedReason)
       return
     }
-    if (isRunning) return
 
     setIsRunning(true)
     try {
@@ -552,6 +621,24 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     }
   }
 
+  const graphSavePending = graphSaving
+    || graphSaveStatus === 'unsaved'
+    || graphSaveStatus === 'saving'
+    || graphVersionRef.current > savedGraphVersionRef.current
+  const runDisabledReason = !workflowId
+    ? 'Save this workflow before running.'
+    : graphLoading
+      ? 'Wait for the workflow graph to finish loading.'
+      : graphLoadError
+        ? 'Reload the workflow graph before running.'
+      : invalidConfiguration
+        ? `Fix configuration: ${invalidConfiguration.error}`
+        : graphSaveStatus === 'failed' || Boolean(graphSaveError)
+          ? 'Resolve the graph save error before running.'
+          : graphSavePending
+            ? 'Wait for graph changes to finish saving before running.'
+            : ''
+
   return (
     <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-[#f7f8f5] relative">
       {/* Toast Notification Alert */}
@@ -613,6 +700,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
         workflowTitle={workflow?.title || "Deployment guardian"}
         status={workflow?.status || "Draft"}
         isRunning={isRunning}
+        saveState={invalidConfiguration ? 'unsaved' : graphSaveStatus}
+        runDisabledReason={runDisabledReason}
         onRunWorkflow={handleRunWorkflow}
         onShare={handleShare}
       />
@@ -649,13 +738,14 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
               loadError={graphLoadError}
               saving={graphSaving}
               saveError={graphSaveError}
+              saveRetryLabel={failedGraphCandidateRef.current ? 'Retry' : 'Reload saved graph'}
               onRetryLoad={handleRetryGraphLoad}
-              onRetrySave={() => {
-                if (graphRef.current) handleGraphChange(graphRef.current).catch(() => {})
-              }}
+              onRetrySave={handleRetryGraphSave}
               onGraphChange={handleGraphChange}
               selectedStepId={selectedStep?.id}
               onSelectStep={(step) => {
+                invalidConfigurationRef.current = null
+                setInvalidConfiguration(null)
                 setSelectedStep({
                   ...step,
                   title: step.label,
@@ -682,6 +772,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
             step={selectedStep}
             onClose={() => setShowInspector(false)}
             onConfigChange={handleNodeConfigChange}
+            onValidationChange={handleConfigurationValidationChange}
           />
         )}
 

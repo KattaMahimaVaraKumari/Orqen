@@ -62,7 +62,12 @@ function validateConfiguration(step, config) {
 const inputClassName = 'w-full rounded-lg border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs text-[#252e29] transition placeholder:text-[#9ea89b] focus:border-[#648453] focus:outline-none'
 const labelClassName = 'mb-1.5 block text-[11px] font-medium text-[#576558]'
 
-export default function StepConfiguration({ step, onClose, onConfigChange }) {
+export default function StepConfiguration({
+  step,
+  onClose,
+  onConfigChange,
+  onValidationChange,
+}) {
   const [activeTab, setActiveTab] = useState('configuration')
   const [draftConfig, setDraftConfig] = useState(step?.config || {})
   const [validationError, setValidationError] = useState('')
@@ -70,6 +75,7 @@ export default function StepConfiguration({ step, onClose, onConfigChange }) {
   useEffect(() => {
     setDraftConfig(step?.config || {})
     setValidationError('')
+    if (step?.id) onValidationChange?.(step.id, '')
   }, [step?.id, step?.config])
 
   if (!step) {
@@ -86,6 +92,7 @@ export default function StepConfiguration({ step, onClose, onConfigChange }) {
 
     const error = validateConfiguration(step, nextConfig)
     setValidationError(error)
+    onValidationChange?.(step.id, error)
     if (error) return
 
     const persistedConfig = { ...nextConfig }

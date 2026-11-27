@@ -1,14 +1,23 @@
 import React from 'react'
-import { ChevronRight, Check, Share2, Play, MoreHorizontal, Loader2 } from 'lucide-react'
+import { Check, Play, MoreHorizontal, Loader2, AlertCircle, Circle } from 'lucide-react'
 
 export default function WorkflowHeader({ 
   workflowTitle = "Deployment guardian", 
   status = "Draft",
-  isSaved = true,
   isRunning = false,
+  saveState = 'saved',
+  runDisabledReason = '',
   onRunWorkflow,
   onShare
 }) {
+  const saveStatePresentation = {
+    unsaved: { label: 'Unsaved', Icon: Circle, className: 'text-[#c28828]' },
+    saving: { label: 'Saving', Icon: Loader2, className: 'text-[#576558] animate-spin' },
+    saved: { label: 'Saved', Icon: Check, className: 'text-[#365a43]' },
+    failed: { label: 'Save failed', Icon: AlertCircle, className: 'text-[#a8423f]' },
+  }[saveState] || { label: 'Saved', Icon: Check, className: 'text-[#365a43]' }
+  const SaveStateIcon = saveStatePresentation.Icon
+
   return (
     <div className="h-16 px-6 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0 select-none">
       <div className="flex items-center gap-4">
@@ -27,10 +36,19 @@ export default function WorkflowHeader({
       {/* Actions */}
       <div className="flex items-center gap-2.5">
         {/* Autosave Status */}
-        <div className="hidden md:flex items-center gap-1.5 text-xs text-[#747f70] mr-1">
-          <Check className="w-3.5 h-3.5 text-[#365a43]" />
-          <span>All changes saved</span>
+        <div role="status" aria-live="polite" className="hidden md:flex items-center gap-1.5 text-xs text-[#747f70] mr-1">
+          <SaveStateIcon className={`w-3.5 h-3.5 ${saveStatePresentation.className}`} />
+          <span>{saveStatePresentation.label}</span>
         </div>
+
+        {runDisabledReason && !isRunning && (
+          <span
+            id="run-disabled-reason"
+            className="max-w-40 text-right text-[10px] leading-tight text-[#a8423f]"
+          >
+            {runDisabledReason}
+          </span>
+        )}
 
         {/* Share Button */}
         <button 
@@ -43,7 +61,9 @@ export default function WorkflowHeader({
         {/* Primary Run Workflow Button (Figma Forest Green #365a43) */}
         <button 
           onClick={onRunWorkflow}
-          disabled={isRunning}
+          disabled={isRunning || Boolean(runDisabledReason)}
+          aria-describedby={runDisabledReason ? 'run-disabled-reason' : undefined}
+          title={runDisabledReason || undefined}
           className={`px-3.5 py-1.5 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-1.5 ${
             isRunning ? 'opacity-70 cursor-not-allowed hover:bg-[#365a43]' : ''
           }`}

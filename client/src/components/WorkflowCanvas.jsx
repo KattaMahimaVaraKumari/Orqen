@@ -18,6 +18,7 @@ export default function WorkflowCanvas({
   loadError = '',
   saving = false,
   saveError = '',
+  saveRetryLabel = 'Retry',
   onRetryLoad,
   onRetrySave,
   onGraphChange,
@@ -277,7 +278,7 @@ export default function WorkflowCanvas({
           {saveError}
           {onRetrySave && (
             <button type="button" onClick={onRetrySave} className="font-medium text-[#365a43] hover:underline">
-              Retry
+              {saveRetryLabel}
             </button>
           )}
         </div>
