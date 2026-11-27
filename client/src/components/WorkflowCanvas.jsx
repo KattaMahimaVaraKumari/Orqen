@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   GitBranch,
   GitFork,
@@ -31,6 +31,9 @@ export default function WorkflowCanvas({
   const [showActionPicker, setShowActionPicker] = useState(false)
   const [openActionMenuId, setOpenActionMenuId] = useState(null)
   const [confirmRemoveId, setConfirmRemoveId] = useState(null)
+  const [pendingBranch, setPendingBranch] = useState(null)
+  const [connectingActionId, setConnectingActionId] = useState(null)
+  const [connectionStatus, setConnectionStatus] = useState('')
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
   const displayedGraph = dragPosition && graph
@@ -108,6 +111,60 @@ export default function WorkflowCanvas({
     }
     return null
   }).filter(Boolean))
+
+  useEffect(() => {
+    if (!pendingBranch) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setPendingBranch(null)
+        setConnectionStatus('Connection cancelled.')
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [pendingBranch])
+
+  const handleBranchButtonClick = (event, branch) => {
+    event.stopPropagation()
+    if (loading || loadError || saving || connectingActionId) return
+    if (pendingBranch === branch) {
+      setPendingBranch(null)
+      setConnectionStatus('Connection cancelled.')
+      return
+    }
+    setPendingBranch(branch)
+    setConnectionStatus(`Select an action to connect to the ${branch} branch.`)
+    setOpenActionMenuId(null)
+    setConfirmRemoveId(null)
+  }
+
+  const handlePendingActionClick = (event, step) => {
+    if (!pendingBranch || step.type !== 'action') return false
+    event.stopPropagation()
+    if (saving || connectingActionId) return true
+
+    const branch = pendingBranch
+    setConnectingActionId(step.id)
+    setConnectionStatus(`Connecting ${step.title} to the ${branch} branch...`)
+    Promise.resolve(onChangeActionBranch?.(step.id, branch))
+      .then((succeeded) => {
+        if (succeeded === false) {
+        setConnectionStatus('Connection was not changed. Review the validation message.')
+        } else if (succeeded === 'already-connected') {
+        setConnectionStatus(`This action is already connected to the ${branch} branch.`)
+        } else {
+        setConnectionStatus(`Connected ${step.title} to the ${branch} branch.`)
+        }
+      })
+      .catch(() => {
+        setConnectionStatus('Connection was not changed. Review the save error.')
+      })
+      .finally(() => {
+        setPendingBranch(null)
+        setConnectingActionId(null)
+      })
+    return true
+  }
 
   const handlePointerDown = (event, step) => {
     if (event.button !== 0 || !event.currentTarget.setPointerCapture) return
@@ -245,6 +302,27 @@ export default function WorkflowCanvas({
           )}
         </div>
       )}
+      {connectionStatus && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="absolute top-[82px] left-5 z-20 flex items-center gap-3 rounded-lg border border-[#d8e0d0] bg-[#fdfffc]/95 px-3 py-2 text-xs text-[#576558] shadow-sm backdrop-blur-md"
+        >
+          <span>{connectionStatus}</span>
+          {pendingBranch && (
+            <button
+              type="button"
+              onClick={() => {
+                setPendingBranch(null)
+                setConnectionStatus('Connection cancelled.')
+              }}
+              className="rounded-md border border-[#d8e0d0] px-2 py-1 text-[10px] font-semibold text-[#365a43] transition hover:bg-[#f1f4ee] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#648453]"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Primary SVG Connectors Layer */}
       <svg className="absolute inset-0 w-[1050px] h-[520px] pointer-events-none z-0">
@@ -312,22 +390,40 @@ export default function WorkflowCanvas({
         const hasOtherwise = outgoing.some((edge) => edge.sourceHandle === 'otherwise')
         return (
           <React.Fragment key={`labels-${condition.id}`}>
-            {hasMatch && (
-              <div
-                className="absolute z-10 px-2 py-0.5 rounded bg-[#f1f4ee] border border-[#d8e0d0] text-[10px] font-mono font-medium text-[#365a43] shadow-xs"
-                style={{ left: `${condition.position.x + 275}px`, top: `${condition.position.y}px` }}
-              >
-                match
-              </div>
-            )}
-            {!hasOtherwise && (
-              <div
-                className="absolute z-10 px-2.5 py-1 rounded bg-[#fdfffc] border border-[#e3e7df] text-[10px] font-mono text-[#747f70] shadow-xs"
-                style={{ left: `${condition.position.x + 20}px`, top: `${condition.position.y + 165}px` }}
-              >
-                Otherwise, stop
-              </div>
-            )}
+            <button
+              type="button"
+              aria-label={`Connect an action to the match branch${hasMatch ? '' : ' (no connected actions)'}`}
+              aria-pressed={pendingBranch === 'match'}
+              disabled={loading || Boolean(loadError) || saving || Boolean(connectingActionId)}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => handleBranchButtonClick(event, 'match')}
+              className={`absolute z-10 rounded border px-2 py-0.5 text-[10px] font-mono font-medium shadow-xs transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#648453] disabled:cursor-not-allowed disabled:opacity-60 ${
+                pendingBranch === 'match'
+                  ? 'border-[#365a43] bg-[#365a43] text-white ring-2 ring-[#648453]/30'
+                  : 'border-[#d8e0d0] bg-[#f1f4ee] text-[#365a43] hover:border-[#648453]'
+              }`}
+              style={{ left: `${condition.position.x + 275}px`, top: `${condition.position.y}px` }}
+            >
+              match
+            </button>
+            <button
+              type="button"
+              aria-label={`Connect an action to the otherwise branch${hasOtherwise ? '' : ' (currently stops)'}`}
+              aria-pressed={pendingBranch === 'otherwise'}
+              disabled={loading || Boolean(loadError) || saving || Boolean(connectingActionId)}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => handleBranchButtonClick(event, 'otherwise')}
+              className={`absolute z-10 rounded border px-2.5 py-1 text-[10px] font-mono shadow-xs transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#648453] disabled:cursor-not-allowed disabled:opacity-60 ${
+                pendingBranch === 'otherwise'
+                  ? 'border-[#365a43] bg-[#365a43] text-white ring-2 ring-[#648453]/30'
+                  : hasOtherwise
+                    ? 'border-[#d8e0d0] bg-[#f1f4ee] font-medium text-[#365a43] hover:border-[#648453]'
+                    : 'border-[#e3e7df] bg-[#fdfffc] text-[#747f70] hover:border-[#648453]'
+              }`}
+              style={{ left: `${condition.position.x + 20}px`, top: `${condition.position.y + 165}px` }}
+            >
+              {hasOtherwise ? 'otherwise' : 'Otherwise, stop'}
+            </button>
           </React.Fragment>
         )
       })}
@@ -398,12 +494,25 @@ export default function WorkflowCanvas({
         return (
           <div
             key={step.id}
-            onClick={() => {
+            tabIndex={pendingBranch && step.type === 'action' ? 0 : undefined}
+            aria-label={pendingBranch && step.type === 'action'
+              ? `Connect ${step.title} to the ${pendingBranch} branch`
+              : undefined}
+            onClick={(event) => {
               if (suppressClickRef.current) {
                 suppressClickRef.current = false
                 return
               }
+              if (handlePendingActionClick(event, step)) return
               onSelectStep?.(step)
+            }}
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget
+                || !pendingBranch
+                || step.type !== 'action'
+                || !['Enter', ' '].includes(event.key)) return
+              event.preventDefault()
+              handlePendingActionClick(event, step)
             }}
             onPointerDown={(event) => handlePointerDown(event, step)}
             onPointerMove={handlePointerMove}
@@ -418,9 +527,11 @@ export default function WorkflowCanvas({
               width: `${step.width}px`,
             }}
             className={`absolute z-10 rounded-[10px] bg-[#fdfffc] p-4 transition-all duration-150 cursor-pointer shadow-[0_5px_14px_rgba(30,46,26,0.06)] select-none ${
-              isSelected
-                ? 'border-2 border-[#648453] ring-4 ring-[#648453]/15'
-                : 'border border-[#d8e0d0] hover:border-[#b5bfae]'
+              pendingBranch && step.type === 'action'
+                ? 'border-2 border-[#648453] ring-4 ring-[#648453]/20 hover:border-[#365a43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#365a43]'
+                : isSelected
+                  ? 'border-2 border-[#648453] ring-4 ring-[#648453]/15'
+                  : 'border border-[#d8e0d0] hover:border-[#b5bfae]'
             }`}
           >
             {/* Step Card Header */}

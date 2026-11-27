@@ -304,7 +304,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     if (incomingEdges.length === 1
       && incomingEdges[0].source === condition.id
       && incomingEdges[0].sourceHandle === branch) {
-      return
+      return 'already-connected'
     }
 
     const nextEdges = currentGraph.edges.filter((edge) => edge.target !== nodeId)
@@ -320,8 +320,10 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
     try {
       await handleGraphChange(nextGraph)
       showToast(`Connected "${action.label}" to the ${branch} branch.`)
+      return true
     } catch (error) {
       showToast(`Could not update the connection: ${error.message}`)
+      return false
     }
   }
 
