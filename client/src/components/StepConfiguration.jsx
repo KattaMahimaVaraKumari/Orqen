@@ -64,6 +64,8 @@ const labelClassName = 'mb-1.5 block text-[11px] font-medium text-[#576558]'
 
 export default function StepConfiguration({
   step,
+  graph = null,
+  latestRun = null,
   onClose,
   onConfigChange,
   onValidationChange,
@@ -71,10 +73,13 @@ export default function StepConfiguration({
   const [activeTab, setActiveTab] = useState('configuration')
   const [draftConfig, setDraftConfig] = useState(step?.config || {})
   const [validationError, setValidationError] = useState('')
+  const [activeField, setActiveField] = useState(null)
+  const [insertionNotice, setInsertionNotice] = useState('')
 
   useEffect(() => {
     setDraftConfig(step?.config || {})
     setValidationError('')
+    setInsertionNotice('')
     if (step?.id) onValidationChange?.(step.id, '')
   }, [step?.id, step?.config])
 
@@ -104,11 +109,45 @@ export default function StepConfiguration({
     onConfigChange?.(step.id, persistedConfig)
   }
 
+  const insertPlaceholder = (placeholder) => {
+    // Determine the target field: prefer the last-focused field, or default to detail (or title/channel)
+    let target = activeField
+    if (!target || !['detail', 'title', 'channel'].includes(target)) {
+      if (isSlackAction) target = 'detail'
+      else if (isLinearAction) target = 'detail'
+    }
+    if (!target) return
+
+    const currentValue = draftConfig[target] ?? ''
+    const spacer = currentValue && !currentValue.endsWith(' ') ? ' ' : ''
+    const nextValue = `${currentValue}${spacer}${placeholder}`
+
+    // Max length bounds per field
+    const maxLength = target === 'detail' ? 500 : target === 'title' ? 200 : 100
+    if (nextValue.length > maxLength) {
+      setInsertionNotice(`Cannot insert: exceeds ${maxLength} character limit.`)
+      setTimeout(() => setInsertionNotice(''), 2500)
+      return
+    }
+
+    updateConfig(target, nextValue)
+    setInsertionNotice(`Inserted into ${target === 'detail' ? (isSlackAction ? 'message' : 'description') : target}!`)
+    setTimeout(() => setInsertionNotice(''), 2000)
+  }
+
   const isCondition = step.type === 'condition'
   const isSlackAction = step.type === 'action' && step.config.handler === 'mock.slack.notify'
   const isLinearAction = step.type === 'action' && step.config.handler === 'mock.linear.createIssue'
-  const isSupported = isCondition || isSlackAction || isLinearAction
+  const isAction = isSlackAction || isLinearAction
+  const isSupported = isCondition || isAction
   const valueType = typeof step.config.value
+
+  const availableSteps = (graph?.nodes || []).filter((n) => n.id !== step.id)
+
+  const stepRunNode = latestRun?.nodes?.find((n) => n.nodeId === step.id)
+  const stepOutput = stepRunNode?.output
+  const stepStatus = stepRunNode?.status
+  const stepError = stepRunNode?.error
 
   return (
     <aside className="w-[320px] h-full shrink-0 bg-[#fdfffc] border-l border-[#e3e7df] flex flex-col justify-between overflow-y-auto select-none">
@@ -159,9 +198,61 @@ export default function StepConfiguration({
 
         <div className="p-5 space-y-4">
           {activeTab === 'output' ? (
-            <p className="text-xs leading-relaxed text-[#747f70]">
-              Node output is available in the Execution Monitor after a workflow run.
-            </p>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold uppercase tracking-wider text-[#747f70] text-[10px]">
+                  Latest Run Telemetry
+                </span>
+                {stepStatus && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium capitalize border ${
+                    stepStatus === 'succeeded'
+                      ? 'bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]'
+                      : stepStatus === 'failed'
+                        ? 'bg-[#fbeeed] text-[#a8423f] border-[#f1cbc9]'
+                        : 'bg-[#f7f8f5] text-[#747f70] border-[#e3e7df]'
+                  }`}>
+                    {stepStatus}
+                  </span>
+                )}
+              </div>
+
+              {!latestRun ? (
+                <div className="rounded-lg border border-[#e3e7df] bg-[#f7f8f5] p-4 text-center text-xs text-[#747f70] leading-relaxed">
+                  No workflow executions recorded yet. Run this workflow to inspect live step output.
+                </div>
+              ) : !stepRunNode ? (
+                <div className="rounded-lg border border-[#e3e7df] bg-[#f7f8f5] p-4 text-center text-xs text-[#747f70] leading-relaxed">
+                  This node was not part of the latest workflow run.
+                </div>
+              ) : stepError ? (
+                <div className="rounded-lg border border-[#f1cbc9] bg-[#fbeeed] p-3 text-xs text-[#a8423f] leading-relaxed">
+                  <span className="font-semibold block mb-1">Execution error:</span>
+                  {stepError}
+                </div>
+              ) : !stepOutput || Object.keys(stepOutput).length === 0 ? (
+                <div className="rounded-lg border border-[#e3e7df] bg-[#f7f8f5] p-4 text-center text-xs text-[#747f70] leading-relaxed">
+                  {stepStatus === 'skipped'
+                    ? 'This step was skipped during the latest execution.'
+                    : 'No output was produced by this node.'}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-[#576558]">
+                    Values produced during the latest run:
+                  </p>
+                  <div className="rounded-lg border border-[#e3e7df] bg-[#fdfffc] divide-y divide-[#e3e7df] overflow-hidden text-xs">
+                    {Object.entries(stepOutput).map(([key, val]) => (
+                      <div key={key} className="p-2.5 flex items-start justify-between gap-2">
+                        <span className="font-mono text-[11px] font-medium text-[#576558]">{key}</span>
+                        <span className="font-mono text-[11px] text-[#252e29] text-right break-all max-w-[170px]">
+                          {typeof val === 'object' && val !== null ? JSON.stringify(val) : String(val)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : isCondition ? (
             <>
               <div>
@@ -239,6 +330,7 @@ export default function StepConfiguration({
                   maxLength={100}
                   placeholder="#engineering"
                   aria-invalid={Boolean(validationError && validationError.includes('Channel'))}
+                  onFocus={() => setActiveField('channel')}
                   onChange={(event) => updateConfig('channel', event.target.value)}
                   className={inputClassName}
                 />
@@ -253,6 +345,7 @@ export default function StepConfiguration({
                   rows={5}
                   placeholder="Message sent by the Slack mock"
                   aria-invalid={Boolean(validationError && validationError.includes('Message'))}
+                  onFocus={() => setActiveField('detail')}
                   onChange={(event) => updateConfig('detail', event.target.value)}
                   className={`${inputClassName} resize-y leading-relaxed`}
                 />
@@ -272,6 +365,7 @@ export default function StepConfiguration({
                   maxLength={200}
                   placeholder="Production Deploy Failed"
                   aria-invalid={Boolean(validationError && validationError.includes('title'))}
+                  onFocus={() => setActiveField('title')}
                   onChange={(event) => updateConfig('title', event.target.value)}
                   className={inputClassName}
                 />
@@ -286,6 +380,7 @@ export default function StepConfiguration({
                   rows={5}
                   placeholder="Description stored by the Linear mock"
                   aria-invalid={Boolean(validationError && validationError.includes('Description'))}
+                  onFocus={() => setActiveField('detail')}
                   onChange={(event) => updateConfig('detail', event.target.value)}
                   className={`${inputClassName} resize-y leading-relaxed`}
                 />
@@ -309,6 +404,94 @@ export default function StepConfiguration({
             <div className="flex items-center gap-1.5 rounded-lg border border-[#d8e0d0] bg-[#f1f4ee] px-3 py-2 text-[10px] font-medium text-[#365a43]">
               <Check className="h-3.5 w-3.5" />
               Changes save automatically.
+            </div>
+          )}
+
+          {isAction && activeTab === 'configuration' && (
+            <div className="rounded-lg border border-[#e3e7df] bg-[#f7f8f5] p-3 text-[11px] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#252e29] text-[10px] uppercase tracking-wider">
+                  Dynamic Placeholders
+                </span>
+                <span className="text-[10px] text-[#747f70]">Click to insert</span>
+              </div>
+
+              {insertionNotice && (
+                <div className="rounded bg-[#eef2ea] border border-[#c9d2c2] px-2.5 py-1 text-[10px] text-[#365a43] font-medium flex items-center gap-1.5 transition-all">
+                  <Check className="w-3 h-3 shrink-0" />
+                  <span>{insertionNotice}</span>
+                </div>
+              )}
+
+              <p className="text-[11px] leading-relaxed text-[#576558]">
+                Click any tag below to insert into the active text field:
+              </p>
+
+              <div>
+                <span className="text-[10px] font-semibold text-[#576558] block mb-1">
+                  Trigger inputs:
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {['trigger.deployment.service', 'trigger.deployment.state', 'trigger.deployment.environment'].map((path) => (
+                    <button
+                      key={path}
+                      type="button"
+                      onClick={() => insertPlaceholder(`{{${path}}}`)}
+                      title={`Click to insert {{${path}}}`}
+                      className="inline-flex items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#365a43] hover:border-[#648453] hover:bg-[#f1f4ee] transition cursor-pointer"
+                    >
+                      &#123;&#123;{path}&#125;&#125;
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {availableSteps.length > 0 && (
+                <div className="space-y-2 pt-1.5 border-t border-[#e3e7df]">
+                  <span className="text-[10px] font-semibold text-[#576558] block">
+                    Available step outputs:
+                  </span>
+                  <div className="space-y-2">
+                    {availableSteps.map((node) => {
+                      // Actual output fields produced by backend for each node type:
+                      const fields = node.type === 'condition'
+                        ? ['actual', 'matched', 'expected']
+                        : node.type === 'trigger'
+                          ? ['event', 'accepted']
+                          : node.config?.handler === 'mock.slack.notify'
+                            ? ['channel', 'delivered', 'message']
+                            : ['issueKey', 'title', 'detail']
+
+                      return (
+                        <div key={node.id} className="space-y-1">
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="text-[#252e29] font-medium truncate max-w-[170px]" title={node.label}>
+                              {node.label}
+                            </span>
+                            <span className="text-[#747f70] font-mono text-[9px]">{node.id}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {fields.map((f) => {
+                              const tag = `{{steps.${node.id}.${f}}}`
+                              return (
+                                <button
+                                  key={f}
+                                  type="button"
+                                  onClick={() => insertPlaceholder(tag)}
+                                  title={`Click to insert ${tag}`}
+                                  className="inline-flex items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#2563eb] hover:border-[#2563eb] hover:bg-[#eef2f9] transition cursor-pointer"
+                                >
+                                  .{f}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>

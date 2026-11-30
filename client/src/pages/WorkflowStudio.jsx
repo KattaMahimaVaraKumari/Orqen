@@ -770,6 +770,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
         {showInspector && (
           <StepConfiguration 
             step={selectedStep}
+            graph={graph}
+            latestRun={latestRun}
             onClose={() => setShowInspector(false)}
             onConfigChange={handleNodeConfigChange}
             onValidationChange={handleConfigurationValidationChange}
