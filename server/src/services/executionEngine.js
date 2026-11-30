@@ -1,4 +1,5 @@
 import Run from '../models/run.model.js';
+import mongoose from 'mongoose';
 import {
   GraphValidationError,
   isValidConditionFieldPath,
@@ -31,6 +32,9 @@ export const ALTERNATE_TRIGGER_PAYLOAD = Object.freeze({
 
 const INTERRUPTED_RUN_MESSAGE = 'Run was interrupted because the server stopped before it finished.';
 const INTERRUPTED_NODE_MESSAGE = 'Node was interrupted because the server stopped before it finished.';
+export const STALE_RUN_THRESHOLD_MS = 5 * 60 * 1000;
+export const STALE_RUN_RECOVERY_INTERVAL_MS = 60 * 1000;
+const activeRunIds = new Set();
 
 function isPlainObject(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -268,6 +272,8 @@ export async function executeSavedWorkflow(workflow, triggerInput = DEFAULT_TRIG
     nodes: [],
   });
 
+  const runId = run._id.toString();
+  activeRunIds.add(runId);
   try {
     const result = executeGraph(workflow.graph, storedInput);
     run.status = result.status;
@@ -282,23 +288,64 @@ export async function executeSavedWorkflow(workflow, triggerInput = DEFAULT_TRIG
     run.error = err instanceof GraphValidationError ? err.message : errorMessage(err);
     await run.save();
     return run;
+  } finally {
+    activeRunIds.delete(runId);
   }
 }
 
 export async function interruptStaleRuns(now = new Date()) {
-  const runs = await Run.find({ status: 'running' });
-  for (const run of runs) {
-    run.status = 'interrupted';
-    run.finishedAt = now;
-    run.error = INTERRUPTED_RUN_MESSAGE;
-    for (const node of run.nodes) {
-      if (node.status === 'running') {
-        node.status = 'failed';
-        node.finishedAt = now;
-        node.error = INTERRUPTED_NODE_MESSAGE;
-      }
-    }
-    await run.save();
+  const cutoff = new Date(now.getTime() - STALE_RUN_THRESHOLD_MS);
+  const filter = {
+    status: 'running',
+    startedAt: { $lt: cutoff },
+  };
+  const excludedIds = [...activeRunIds];
+  if (excludedIds.length > 0) {
+    filter._id = { $nin: excludedIds };
   }
-  return runs.length;
+
+  const result = await Run.updateMany(
+    filter,
+    {
+      $set: {
+        status: 'interrupted',
+        finishedAt: now,
+        error: INTERRUPTED_RUN_MESSAGE,
+        'nodes.$[runningNode].status': 'failed',
+        'nodes.$[runningNode].finishedAt': now,
+        'nodes.$[runningNode].error': INTERRUPTED_NODE_MESSAGE,
+      },
+    },
+    { arrayFilters: [{ 'runningNode.status': 'running' }] }
+  );
+  return result.modifiedCount;
+}
+
+export function startStaleRunRecovery({
+  intervalMs = STALE_RUN_RECOVERY_INTERVAL_MS,
+  logger = console,
+} = {}) {
+  let stopped = false;
+  let sweepInProgress = false;
+
+  const timer = setInterval(async () => {
+    if (stopped || sweepInProgress || mongoose.connection.readyState !== 1) return;
+    sweepInProgress = true;
+    try {
+      const interrupted = await interruptStaleRuns();
+      if (interrupted > 0) {
+        logger.info(`[Database] Recovered ${interrupted} stale run${interrupted === 1 ? '' : 's'} as interrupted.`);
+      }
+    } catch (err) {
+      logger.error(`[Database] Stale run recovery failed: ${errorMessage(err)}`);
+    } finally {
+      sweepInProgress = false;
+    }
+  }, intervalMs);
+  timer.unref();
+
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
 }

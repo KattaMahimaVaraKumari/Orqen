@@ -9,6 +9,8 @@ import {
   executeSavedWorkflow,
   interruptStaleRuns,
   readFieldPath,
+  startStaleRunRecovery,
+  STALE_RUN_THRESHOLD_MS,
 } from '../src/services/executionEngine.js';
 import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
 import { SLACK_HANDLER, LINEAR_HANDLER } from '../src/services/mockHandlers.js';
@@ -25,6 +27,36 @@ function actionHandlers(result) {
   return result.nodes
     .filter((node) => node.output?.handler)
     .map((node) => node.output.handler);
+}
+
+async function withDatabase(callback) {
+  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
+  try {
+    await callback();
+  } finally {
+    await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+  }
+}
+
+function createRunningRun(workflow, startedAt, nodes = []) {
+  return Run.create({
+    workflow: workflow._id,
+    workflowName: workflow.name,
+    status: 'running',
+    startedAt,
+    triggerInput: DEFAULT_TRIGGER_PAYLOAD,
+    nodes,
+  });
+}
+
+async function waitFor(predicate, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail('Timed out waiting for expected run recovery state');
 }
 
 test('matching production failure runs Slack and then Linear', () => {
@@ -183,12 +215,13 @@ test('saved runs keep workflow execution counts and interrupted runs are closed'
         startedAt: new Date(),
       }],
     });
-    const interrupted = await interruptStaleRuns(new Date('2026-11-27T00:00:00.000Z'));
+    const recoveryTime = new Date(Date.now() + STALE_RUN_THRESHOLD_MS + 1);
+    const interrupted = await interruptStaleRuns(recoveryTime);
     const closed = await Run.findById(stale._id);
     assert.equal(interrupted, 1);
     assert.equal(closed.status, 'interrupted');
     assert.equal(closed.error, 'Run was interrupted because the server stopped before it finished.');
-    assert.equal(closed.finishedAt.toISOString(), '2026-11-27T00:00:00.000Z');
+    assert.equal(closed.finishedAt.toISOString(), recoveryTime.toISOString());
     assert.equal(closed.nodes[0].status, 'failed');
     assert.match(closed.nodes[0].error, /interrupted/);
 
@@ -249,4 +282,158 @@ test('saved runs keep workflow execution counts and interrupted runs are closed'
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
   }
+});
+
+test('startup recovery interrupts only stale runs and closes active node records', async () => {
+  await withDatabase(async () => {
+    const workflow = await Workflow.create({
+      name: 'Recovery threshold test',
+      graph: createDefaultWorkflowGraph(),
+    });
+    const now = new Date('2026-11-30T12:00:00.000Z');
+    const stale = await createRunningRun(
+      workflow,
+      new Date(now.getTime() - STALE_RUN_THRESHOLD_MS - 1),
+      [{
+        nodeId: 'step-1',
+        label: 'Deployment status',
+        status: 'running',
+        startedAt: new Date(now.getTime() - STALE_RUN_THRESHOLD_MS - 1),
+      }]
+    );
+    const recent = await createRunningRun(
+      workflow,
+      new Date(now.getTime() - STALE_RUN_THRESHOLD_MS + 1)
+    );
+
+    assert.equal(await interruptStaleRuns(now), 1);
+    const interrupted = await Run.findById(stale._id);
+    const untouched = await Run.findById(recent._id);
+    assert.equal(interrupted.status, 'interrupted');
+    assert.equal(interrupted.finishedAt.toISOString(), now.toISOString());
+    assert.equal(interrupted.nodes[0].status, 'failed');
+    assert.match(interrupted.nodes[0].error, /interrupted/);
+    assert.equal(untouched.status, 'running');
+  });
+});
+
+test('recovery excludes a run actively executing in this process', async () => {
+  await withDatabase(async () => {
+    const workflow = await Workflow.create({
+      name: 'Active run exclusion test',
+      graph: createDefaultWorkflowGraph(),
+    });
+    const originalSave = Run.prototype.save;
+    let releaseFinalSave;
+    let finalSaveStarted;
+    let didBlockFinalSave = false;
+    const finalSaveGate = new Promise((resolve) => {
+      releaseFinalSave = resolve;
+    });
+    const finalSaveStartedPromise = new Promise((resolve) => {
+      finalSaveStarted = resolve;
+    });
+
+    Run.prototype.save = async function (...args) {
+      if (this.status !== 'running' && !didBlockFinalSave) {
+        didBlockFinalSave = true;
+        finalSaveStarted();
+        await finalSaveGate;
+      }
+      return originalSave.apply(this, args);
+    };
+
+    let execution;
+    try {
+      execution = executeSavedWorkflow(workflow, DEFAULT_TRIGGER_PAYLOAD);
+      await finalSaveStartedPromise;
+      const active = await Run.findOne({ workflow: workflow._id, status: 'running' });
+      await Run.updateOne(
+        { _id: active._id },
+        { $set: { startedAt: new Date(Date.now() - STALE_RUN_THRESHOLD_MS - 1) } },
+        { timestamps: false }
+      );
+
+      assert.equal(await interruptStaleRuns(), 0);
+      releaseFinalSave();
+      assert.equal((await execution).status, 'succeeded');
+      assert.equal((await Run.findById(active._id)).status, 'succeeded');
+    } finally {
+      releaseFinalSave();
+      Run.prototype.save = originalSave;
+    }
+  });
+});
+
+test('recovery does not overwrite a terminal status changed before its atomic update', async () => {
+  await withDatabase(async () => {
+    const workflow = await Workflow.create({
+      name: 'Recovery status race test',
+      graph: createDefaultWorkflowGraph(),
+    });
+    const stale = await createRunningRun(
+      workflow,
+      new Date(Date.now() - STALE_RUN_THRESHOLD_MS - 1)
+    );
+    const originalUpdateMany = Run.updateMany;
+
+    Run.updateMany = async function (filter, ...args) {
+      await Run.updateOne({ _id: stale._id }, { $set: { status: 'succeeded' } });
+      return originalUpdateMany.call(this, filter, ...args);
+    };
+    try {
+      assert.equal(await interruptStaleRuns(), 0);
+    } finally {
+      Run.updateMany = originalUpdateMany;
+    }
+
+    assert.equal((await Run.findById(stale._id)).status, 'succeeded');
+  });
+});
+
+test('periodic recovery logs a failed sweep, retries, and stops cleanly', async () => {
+  await withDatabase(async () => {
+    const workflow = await Workflow.create({
+      name: 'Periodic recovery retry test',
+      graph: createDefaultWorkflowGraph(),
+    });
+    const stale = await createRunningRun(
+      workflow,
+      new Date(Date.now() - STALE_RUN_THRESHOLD_MS - 1)
+    );
+    const originalUpdateMany = Run.updateMany;
+    const errors = [];
+    let attempts = 0;
+    Run.updateMany = function (...args) {
+      attempts += 1;
+      if (attempts === 1) {
+        return Promise.reject(new Error('temporary database failure'));
+      }
+      return originalUpdateMany.apply(this, args);
+    };
+
+    const stopRecovery = startStaleRunRecovery({
+      intervalMs: 10,
+      logger: {
+        info() {},
+        error(message) {
+          errors.push(message);
+        },
+      },
+    });
+    try {
+      await waitFor(async () => (await Run.findById(stale._id)).status === 'interrupted');
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /temporary database failure/);
+      assert.ok(attempts >= 2);
+
+      const attemptsAtStop = attempts;
+      stopRecovery();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.equal(attempts, attemptsAtStop);
+    } finally {
+      stopRecovery();
+      Run.updateMany = originalUpdateMany;
+    }
+  });
 });

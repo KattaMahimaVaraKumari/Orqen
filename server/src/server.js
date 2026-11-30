@@ -2,7 +2,7 @@ import './config/env.js';
 import app from './app.js';
 import mongoose from 'mongoose';
 import { connectDB } from './config/db.js';
-import { interruptStaleRuns } from './services/executionEngine.js';
+import { interruptStaleRuns, startStaleRunRecovery } from './services/executionEngine.js';
 import { ensureWorkflowGraphs, migrateUntouchedDefaultConditions, seedWorkflowsIfEmpty } from './services/seedWorkflows.js';
 
 const PORT = process.env.PORT || 5000;
@@ -13,21 +13,29 @@ if (dbConnected) {
     await seedWorkflowsIfEmpty();
     await ensureWorkflowGraphs();
     await migrateUntouchedDefaultConditions();
-    const interrupted = await interruptStaleRuns();
-    if (interrupted > 0) {
-      console.log(`[Database] Marked ${interrupted} unfinished run${interrupted === 1 ? '' : 's'} as interrupted.`);
-    }
   } catch (err) {
     console.warn(`[Database] Workflow seed skipped: ${err.message}`);
   }
+
+  try {
+    const interrupted = await interruptStaleRuns();
+    if (interrupted > 0) {
+      console.log(`[Database] Marked ${interrupted} stale run${interrupted === 1 ? '' : 's'} as interrupted.`);
+    }
+  } catch (err) {
+    console.error(`[Database] Startup run recovery failed; the periodic sweep will retry: ${err.message}`);
+  }
 }
 
+const stopStaleRunRecovery = startStaleRunRecovery();
 const server = app.listen(PORT, () => {
   console.log(`[Orqen Server] Ready and listening on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
   console.log(`[Orqen Server] Health check available at: http://localhost:${PORT}/api/health`);
 });
 
+server.on('close', stopStaleRunRecovery);
 server.on('error', (err) => {
+  stopStaleRunRecovery();
   if (err.code === 'EADDRINUSE') {
     console.error(`[Orqen Server Error] Port ${PORT} is already in use. Another Orqen server may already be running.`);
   } else {
