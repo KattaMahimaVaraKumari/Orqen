@@ -1,23 +1,93 @@
 import mongoose from 'mongoose';
 
+export const DB_RECONNECT_INITIAL_DELAY_MS = 1000;
+export const DB_RECONNECT_MAX_DELAY_MS = 30000;
+
+let connectionAttempt = null;
+let reconnectLoop = null;
+
 /**
  * Connect to MongoDB with graceful offline fallback.
  * The server continues running even if MongoDB is temporarily unavailable.
  */
 export async function connectDB() {
+  if (mongoose.connection.readyState === 1) return true;
+  if (connectionAttempt) return connectionAttempt;
+
   const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/orqen';
 
-  try {
-    const conn = await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 2500, // Timeout fast if offline, don't hang server boot
-    });
-    console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}`);
-    return true;
-  } catch (err) {
-    console.warn(`[Database] MongoDB connection warning: ${err.message}`);
-    console.warn('[Database] Server is running in detached database mode. Will retry on next DB request.');
-    return false;
-  }
+  connectionAttempt = (async () => {
+    try {
+      const conn = await mongoose.connect(uri, {
+        serverSelectionTimeoutMS: 2500, // Timeout fast if offline, don't hang server boot
+      });
+      console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}`);
+      return true;
+    } catch (err) {
+      console.warn(`[Database] MongoDB connection warning: ${err.message}`);
+      console.warn('[Database] Server is running in detached database mode. Will retry in the background.');
+      return false;
+    } finally {
+      connectionAttempt = null;
+    }
+  })();
+
+  return connectionAttempt;
+}
+
+export function startDatabaseReconnect({
+  onConnected = async () => {},
+  connect = connectDB,
+  logger = console,
+  initialDelayMs = DB_RECONNECT_INITIAL_DELAY_MS,
+  maxDelayMs = DB_RECONNECT_MAX_DELAY_MS,
+} = {}) {
+  if (reconnectLoop) return reconnectLoop.stop;
+
+  let stopped = false;
+  let timeout = null;
+  let attemptInProgress = false;
+  let attempts = 0;
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (timeout) clearTimeout(timeout);
+    timeout = null;
+    if (reconnectLoop?.stop === stop) reconnectLoop = null;
+  };
+
+  const schedule = () => {
+    if (stopped) return;
+    const delay = Math.min(initialDelayMs * (2 ** attempts), maxDelayMs);
+    attempts += 1;
+    timeout = setTimeout(attemptConnection, delay);
+    timeout.unref();
+  };
+
+  const attemptConnection = async () => {
+    timeout = null;
+    if (stopped || attemptInProgress) return;
+    attemptInProgress = true;
+    try {
+      const connected = await connect();
+      if (stopped) return;
+      if (connected) {
+        stop();
+        await onConnected();
+        return;
+      }
+    } catch (err) {
+      logger.error(`[Database] Reconnection attempt failed: ${err.message}`);
+    } finally {
+      attemptInProgress = false;
+    }
+    schedule();
+  };
+
+  reconnectLoop = { stop };
+  schedule();
+  return stop;
 }
 
 /**
