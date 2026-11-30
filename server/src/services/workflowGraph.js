@@ -273,6 +273,7 @@ export function validateWorkflowGraph(input) {
   }
 
   const edgesById = new Set();
+  const edgeKeys = new Set();
   const edges = input.edges.map((edge, index) => {
     if (!isRecord(edge)) {
       throw new GraphValidationError(`edges[${index}] must be an object`);
@@ -303,6 +304,12 @@ export function validateWorkflowGraph(input) {
     if (sourceNode.type === 'action') {
       throw new GraphValidationError(`action node "${source}" cannot have outgoing edges`);
     }
+
+    const edgeKey = `${source}\u0000${target}\u0000${sourceHandle || ''}`;
+    if (edgeKeys.has(edgeKey)) {
+      throw new GraphValidationError('duplicate workflow connections are not allowed');
+    }
+    edgeKeys.add(edgeKey);
 
     const label = edge.label === undefined
       ? undefined

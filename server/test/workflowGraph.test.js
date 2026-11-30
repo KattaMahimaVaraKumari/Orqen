@@ -47,6 +47,28 @@ test('graph validation accepts valid condition paths and rejects invalid paths',
   }
 });
 
+test('graph validation rejects duplicate connections but accepts distinct condition branches', () => {
+  const duplicateGraph = createDefaultWorkflowGraph();
+  duplicateGraph.edges.push({
+    ...duplicateGraph.edges[1],
+    id: 'edge-duplicate-id',
+  });
+  assert.throws(() => validateWorkflowGraph(duplicateGraph), {
+    name: GraphValidationError.name,
+    message: 'duplicate workflow connections are not allowed',
+  });
+
+  const distinctBranchGraph = createDefaultWorkflowGraph();
+  distinctBranchGraph.edges.push({
+    id: 'edge-2-3-otherwise',
+    source: 'step-2',
+    target: 'step-3',
+    sourceHandle: 'otherwise',
+    label: 'otherwise',
+  });
+  assert.equal(validateWorkflowGraph(distinctBranchGraph).edges.length, 4);
+});
+
 test('default graph preserves the four canvas nodes, positions, and branches', () => {
   const graph = validateWorkflowGraph(createDefaultWorkflowGraph());
 

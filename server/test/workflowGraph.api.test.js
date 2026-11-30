@@ -84,6 +84,23 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     assert.equal(invalidFieldPathSave.response.status, 400);
     assert.match(invalidFieldPathSave.body.message, /safe dotted field path/);
 
+    const duplicateConnectionGraph = structuredClone(graphOne);
+    duplicateConnectionGraph.edges.push({
+      ...duplicateConnectionGraph.edges[1],
+      id: 'edge-duplicate-connection',
+    });
+    const duplicateConnectionSave = await request(
+      baseUrl,
+      `/workflows/${workflowIds[0]}/graph`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(duplicateConnectionGraph),
+      }
+    );
+    assert.equal(duplicateConnectionSave.response.status, 400);
+    assert.match(duplicateConnectionSave.body.message, /duplicate workflow connections/);
+
     const invalidId = await request(baseUrl, '/workflows/not-an-object-id/graph');
     assert.equal(invalidId.response.status, 400);
     const missingWorkflow = await request(
