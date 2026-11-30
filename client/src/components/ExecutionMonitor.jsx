@@ -69,7 +69,7 @@ export default function ExecutionMonitor({ latestRun = null, isRunning = false, 
               ? 'bg-[#eef2f9] text-[#2563eb] border-[#c2d4f2]'
               : latestRun?.status === 'succeeded'
                 ? 'bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]'
-                : latestRun?.status === 'failed'
+                : latestRun?.status === 'failed' || latestRun?.status === 'interrupted'
                   ? 'bg-[#fbeeed] text-[#a8423f] border-[#f1cbc9]'
                   : 'bg-[#f7f8f5] text-[#747f70] border-[#e3e7df]'
           }`}>
@@ -77,7 +77,7 @@ export default function ExecutionMonitor({ latestRun = null, isRunning = false, 
               <Loader2 className="w-3 h-3 animate-spin text-[#2563eb]" />
             ) : latestRun?.status === 'succeeded' ? (
               <Check className="w-3 h-3 text-[#365a43]" />
-            ) : latestRun?.status === 'failed' ? (
+            ) : latestRun?.status === 'failed' || latestRun?.status === 'interrupted' ? (
               <XCircle className="w-3 h-3 text-[#a8423f]" />
             ) : null}
             <span>{overallStatus}</span>
