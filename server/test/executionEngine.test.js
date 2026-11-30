@@ -379,6 +379,158 @@ test('convergence through otherwise branch executes the shared target and skips 
   assert.equal(stagingSkipped.status, 'skipped');
 });
 
+test('dynamic data passing resolves trigger input and previous node outputs in action configurations', () => {
+  // Graph:
+  // step-1 (Trigger) -> step-2 (Condition: state == failure)
+  // step-2 --match--> step-3 (Linear: title with trigger reference)
+  // step-2 --match--> step-4 (Slack: detail referencing both trigger and step-3 Linear issueKey)
+  // Note: Slack runs before Linear by handler rank, so let's wire Linear first via intermediate condition or custom order
+  // To ensure step-3 finishes before step-4, we can chain step-2 -> step-3 (Linear) if Linear had outgoing edges,
+  // but actions cannot have outgoing edges!
+  // Instead, Slack runs before Linear. So Slack can reference step-2 (Condition) and trigger input,
+  // and Linear can reference step-2 (Condition), step-3 (Slack), and trigger input!
+  const graph = {
+    nodes: [
+      {
+        id: 'step-1',
+        type: 'trigger',
+        label: 'Deployment Trigger',
+        position: { x: 0, y: 100 },
+        config: { event: 'github.deployment' },
+      },
+      {
+        id: 'step-2',
+        type: 'condition',
+        label: 'Production failure?',
+        position: { x: 200, y: 100 },
+        config: { field: 'deployment.state', operator: 'equals', value: 'failure' },
+      },
+      {
+        id: 'step-3',
+        type: 'action',
+        label: 'Slack notification',
+        position: { x: 450, y: 50 },
+        config: {
+          handler: SLACK_HANDLER,
+          channel: '#{{trigger.deployment.service}}-alerts',
+          detail: 'Incident on {{trigger.deployment.environment}} (state: {{steps.step-2.actual}})',
+        },
+      },
+      {
+        id: 'step-4',
+        type: 'action',
+        label: 'Linear issue',
+        position: { x: 450, y: 150 },
+        config: {
+          handler: LINEAR_HANDLER,
+          title: 'Issue for {{trigger.deployment.service}}: {{steps.step-2.actual}}',
+          detail: 'Reported to {{steps.step-3.channel}} with delivered={{steps.step-3.delivered}} (missing: {{steps.step-99.field}})',
+        },
+      },
+    ],
+    edges: [
+      { id: 'e-1-2', source: 'step-1', target: 'step-2' },
+      { id: 'e-2-3-match', source: 'step-2', target: 'step-3', sourceHandle: 'match' },
+      { id: 'e-2-4-match', source: 'step-2', target: 'step-4', sourceHandle: 'match' },
+    ],
+  };
+
+  const payload = {
+    deployment: {
+      environment: 'production',
+      state: 'failure',
+      service: 'storefront',
+    },
+  };
+
+  const result = executeGraph(graph, payload);
+  assert.equal(result.status, 'succeeded');
+
+  // Verify Slack (step-3)
+  const slack = result.nodes.find((n) => n.nodeId === 'step-3');
+  assert.equal(slack.status, 'succeeded');
+  assert.equal(slack.output.channel, '#storefront-alerts');
+  assert.equal(slack.output.message, 'Incident on production (state: failure)');
+
+  // Verify Linear (step-4) which ran after Slack and referenced trigger, step-2 condition, and step-3 Slack output
+  const linear = result.nodes.find((n) => n.nodeId === 'step-4');
+  assert.equal(linear.status, 'succeeded');
+  assert.equal(linear.output.title, 'Issue for storefront: failure');
+  assert.equal(
+    linear.output.detail,
+    'Reported to #storefront-alerts with delivered=true (missing: )'
+  );
+});
+
+test('dynamic placeholders resolve safely to empty strings when referencing skipped nodes or missing fields', () => {
+  // Graph:
+  // step-1 -> step-2 (Condition: state == failure)
+  // step-2 --otherwise--> step-3 (Slack on unselected branch)
+  // step-2 --match--> step-4 (Linear: references skipped step-3 and missing fields)
+  const graph = {
+    nodes: [
+      {
+        id: 'step-1',
+        type: 'trigger',
+        label: 'Deployment Trigger',
+        position: { x: 0, y: 100 },
+        config: { event: 'github.deployment' },
+      },
+      {
+        id: 'step-2',
+        type: 'condition',
+        label: 'Production failure?',
+        position: { x: 200, y: 100 },
+        config: { field: 'deployment.state', operator: 'equals', value: 'failure' },
+      },
+      {
+        id: 'step-3',
+        type: 'action',
+        label: 'Slack on otherwise',
+        position: { x: 450, y: 50 },
+        config: { handler: SLACK_HANDLER, channel: '#never-called', detail: 'secret value' },
+      },
+      {
+        id: 'step-4',
+        type: 'action',
+        label: 'Linear issue',
+        position: { x: 450, y: 150 },
+        config: {
+          handler: LINEAR_HANDLER,
+          title: 'Static Title Unchanged',
+          detail: 'Skipped output: [{{steps.step-3.channel}}] Nonexistent: [{{trigger.nonexistent}}] Prototype: [{{constructor.prototype}}]',
+        },
+      },
+    ],
+    edges: [
+      { id: 'e-1-2', source: 'step-1', target: 'step-2' },
+      { id: 'e-2-4-match', source: 'step-2', target: 'step-4', sourceHandle: 'match' },
+      { id: 'e-2-3-otherwise', source: 'step-2', target: 'step-3', sourceHandle: 'otherwise' },
+    ],
+  };
+
+  const payload = {
+    deployment: {
+      environment: 'production',
+      state: 'failure',
+    },
+  };
+
+  const result = executeGraph(graph, payload);
+  assert.equal(result.status, 'succeeded');
+
+  const step3 = result.nodes.find((n) => n.nodeId === 'step-3');
+  assert.equal(step3.status, 'skipped');
+
+  const step4 = result.nodes.find((n) => n.nodeId === 'step-4');
+  assert.equal(step4.status, 'succeeded');
+  assert.equal(step4.output.title, 'Static Title Unchanged');
+  assert.equal(
+    step4.output.detail,
+    'Skipped output: [] Nonexistent: [] Prototype: []'
+  );
+});
+
 test('saved runs keep workflow execution counts and interrupted runs are closed', async () => {
   await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
   try {

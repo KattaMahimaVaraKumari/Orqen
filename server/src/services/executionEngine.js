@@ -58,6 +58,61 @@ export function readFieldPath(input, fieldPath) {
   return current;
 }
 
+const TEMPLATE_FIELD_PATH = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
+const BLOCKED_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function isValidTemplatePath(fieldPath) {
+  return typeof fieldPath === 'string'
+    && TEMPLATE_FIELD_PATH.test(fieldPath)
+    && !fieldPath.split('.').some((segment) => BLOCKED_SEGMENTS.has(segment));
+}
+
+export function readTemplatePath(input, fieldPath) {
+  if (!isValidTemplatePath(fieldPath)) {
+    return undefined;
+  }
+  const parts = fieldPath.split('.');
+
+  let current = input;
+  for (const part of parts) {
+    if (!isPlainObject(current) || !Object.prototype.hasOwnProperty.call(current, part)) {
+      return undefined;
+    }
+    current = current[part];
+  }
+  return current;
+}
+
+const TEMPLATE_EXPRESSION = /\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g;
+
+export function resolveTemplateString(template, context) {
+  if (typeof template !== 'string' || !template.includes('{{')) {
+    return template;
+  }
+  return template.replace(TEMPLATE_EXPRESSION, (_match, expression) => {
+    try {
+      const value = readTemplatePath(context, expression);
+      return value !== undefined && value !== null ? String(value) : '';
+    } catch {
+      return '';
+    }
+  });
+}
+
+function resolveActionConfig(config, context) {
+  const resolved = { ...config };
+  if (typeof resolved.detail === 'string') {
+    resolved.detail = resolveTemplateString(resolved.detail, context);
+  }
+  if (typeof resolved.title === 'string') {
+    resolved.title = resolveTemplateString(resolved.title, context);
+  }
+  if (typeof resolved.channel === 'string') {
+    resolved.channel = resolveTemplateString(resolved.channel, context);
+  }
+  return resolved;
+}
+
 function isComparable(value) {
   return value === null || ['string', 'number', 'boolean'].includes(typeof value);
 }
@@ -134,7 +189,7 @@ function errorMessage(err) {
   return err instanceof Error && err.message ? err.message : 'Execution failed';
 }
 
-function executeNode(node, triggerInput, handlers) {
+function executeNode(node, context, handlers) {
   const startedAt = new Date();
   try {
     if (node.type === 'trigger') {
@@ -155,7 +210,7 @@ function executeNode(node, triggerInput, handlers) {
         status: 'succeeded',
         startedAt,
         finishedAt: new Date(),
-        output: evaluateCondition(node.config, triggerInput),
+        output: evaluateCondition(node.config, context.trigger),
       };
     }
 
@@ -163,7 +218,8 @@ function executeNode(node, triggerInput, handlers) {
     if (typeof handler !== 'function' || (node.config.handler !== SLACK_HANDLER && node.config.handler !== LINEAR_HANDLER)) {
       throw new Error('Action handler is not allowed');
     }
-    const output = handler(node.config, triggerInput);
+    const resolvedConfig = resolveActionConfig(node.config, context);
+    const output = handler(resolvedConfig, context.trigger);
     if (output && typeof output.then === 'function') {
       throw new Error('Action handlers must finish locally and cannot return a promise');
     }
@@ -198,14 +254,21 @@ export function executeGraph(graphInput, triggerInput = DEFAULT_TRIGGER_PAYLOAD,
   const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
   const records = [];
   const executed = new Set();
+  const context = {
+    trigger: input,
+    steps: {},
+  };
   let failed = false;
 
   function walk(nodeId) {
     if (failed || executed.has(nodeId)) return;
     const node = nodesById.get(nodeId);
-    const record = executeNode(node, input, handlers);
+    const record = executeNode(node, context, handlers);
     records.push(record);
     executed.add(nodeId);
+    if (record.status === 'succeeded' && record.output && typeof record.output === 'object') {
+      context.steps[node.id] = record.output;
+    }
     if (record.status === 'failed') {
       failed = true;
       return;
