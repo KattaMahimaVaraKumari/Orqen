@@ -198,30 +198,39 @@ export default function RunsPage({ onOpenStudio }) {
                   const stepLabel = r.nodeCount ? `${r.nodeCount} steps` : '—'
 
                   return (
-                    <tr
-                      key={r.id}
-                      onClick={() => onOpenStudio?.({ id: r.workflowId, name: r.workflowName })}
-                      className="hover:bg-[#f1f4ee]/50 transition-colors cursor-pointer"
-                    >
-                      <td className="py-3 px-6 font-mono text-[11px] text-[#252e29] font-medium" title={r.id}>
-                        {r.id.length > 12 ? `${r.id.slice(0, 8)}…` : r.id}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-[#252e29]">{r.workflowName}</td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-[#576558]">{trigger}</td>
-                      <td className="py-3 px-4">
-                        <span className={`inline-flex items-center gap-1 font-medium text-[11px] capitalize ${
-                          isSuccess ? 'text-[#365a43]' : isFailed ? 'text-[#a8423f]' : 'text-[#747f70]'
-                        }`}>
-                          {isSuccess && <Check className="w-3.5 h-3.5" />}
-                          {isFailed && <XCircle className="w-3.5 h-3.5" />}
-                          {!isSuccess && !isFailed && <Minus className="w-3.5 h-3.5" />}
-                          <span>{r.status}</span>
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-[#747f70]">{duration}</td>
-                      <td className="py-3 px-4 text-[#576558]">{r.error ? <span className="text-[#a8423f] truncate block max-w-[180px]">{r.error}</span> : stepLabel}</td>
-                      <td className="py-3 px-6 text-right font-mono text-[11px] text-[#747f70]">{timestamp}</td>
-                    </tr>
+                    <React.Fragment key={r.id}>
+                      <tr
+                        onClick={() => onOpenStudio?.({ id: r.workflowId, name: r.workflowName })}
+                        className="hover:bg-[#f1f4ee]/50 transition-colors cursor-pointer"
+                      >
+                        <td className="py-3 px-6 font-mono text-[11px] text-[#252e29] font-medium" title={r.id}>
+                          {r.id.length > 12 ? `${r.id.slice(0, 8)}…` : r.id}
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-[#252e29]">{r.workflowName}</td>
+                        <td className="py-3 px-4 font-mono text-[11px] text-[#576558]">{trigger}</td>
+                        <td className="py-3 px-4">
+                          <span className={`inline-flex items-center gap-1 font-medium text-[11px] capitalize ${
+                            isSuccess ? 'text-[#365a43]' : isFailed ? 'text-[#a8423f]' : 'text-[#747f70]'
+                          }`}>
+                            {isSuccess && <Check className="w-3.5 h-3.5" />}
+                            {isFailed && <XCircle className="w-3.5 h-3.5" />}
+                            {!isSuccess && !isFailed && <Minus className="w-3.5 h-3.5" />}
+                            <span>{r.status}</span>
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[11px] text-[#747f70]">{duration}</td>
+                        <td className="py-3 px-4 text-[#576558]">{stepLabel}</td>
+                        <td className="py-3 px-6 text-right font-mono text-[11px] text-[#747f70]">{timestamp}</td>
+                      </tr>
+                      {r.error && (
+                        <tr className="bg-[#fbeeed]/60">
+                          <td colSpan={7} className="px-6 py-2.5 text-xs leading-relaxed">
+                            <span className="font-semibold text-[#a8423f]">Failure reason: </span>
+                            <span className="whitespace-pre-wrap break-words text-[#576558]">{r.error}</span>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   )
                 })}
               </tbody>
