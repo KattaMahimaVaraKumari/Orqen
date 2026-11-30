@@ -175,6 +175,210 @@ test('condition evaluation only reads allowlisted paths and operators', () => {
   );
 });
 
+test('diamond convergence executes a shared action exactly once and skips unselected branches', () => {
+  // Graph:
+  // T -> C1 (deployment.state == failure)
+  // T -> C2 (deployment.environment == production)
+  // C1 --match--> A1 (Linear)
+  // C1 --otherwise--> A2 (Slack)
+  // C2 --match--> A1 (Linear)
+  // C2 --otherwise--> A3 (Slack)
+  const graph = {
+    nodes: [
+      {
+        id: 'step-1',
+        type: 'trigger',
+        label: 'Deployment Trigger',
+        position: { x: 0, y: 100 },
+        config: { event: 'deploy', detail: 'github' },
+      },
+      {
+        id: 'step-2',
+        type: 'condition',
+        label: 'State is failure',
+        position: { x: 200, y: 50 },
+        config: { field: 'deployment.state', operator: 'equals', value: 'failure' },
+      },
+      {
+        id: 'step-3',
+        type: 'condition',
+        label: 'Env is production',
+        position: { x: 200, y: 150 },
+        config: { field: 'deployment.environment', operator: 'equals', value: 'production' },
+      },
+      {
+        id: 'step-4',
+        type: 'action',
+        label: 'Create Linear incident',
+        position: { x: 450, y: 100 },
+        config: { handler: LINEAR_HANDLER, title: 'Deploy incident' },
+      },
+      {
+        id: 'step-5',
+        type: 'action',
+        label: 'Slack state notice',
+        position: { x: 450, y: 0 },
+        config: { handler: SLACK_HANDLER, channel: '#state-notice' },
+      },
+      {
+        id: 'step-6',
+        type: 'action',
+        label: 'Slack env notice',
+        position: { x: 450, y: 200 },
+        config: { handler: SLACK_HANDLER, channel: '#env-notice' },
+      },
+    ],
+    edges: [
+      { id: 'e-1-2', source: 'step-1', target: 'step-2' },
+      { id: 'e-1-3', source: 'step-1', target: 'step-3' },
+      { id: 'e-2-4-match', source: 'step-2', target: 'step-4', sourceHandle: 'match' },
+      { id: 'e-2-5-otherwise', source: 'step-2', target: 'step-5', sourceHandle: 'otherwise' },
+      { id: 'e-3-4-match', source: 'step-3', target: 'step-4', sourceHandle: 'match' },
+      { id: 'e-3-6-otherwise', source: 'step-3', target: 'step-6', sourceHandle: 'otherwise' },
+    ],
+  };
+
+  let linearExecutions = 0;
+  const overrides = {
+    [LINEAR_HANDLER]: (config) => {
+      linearExecutions += 1;
+      return { handler: LINEAR_HANDLER, issueKey: 'MOCK-CONV', created: true, title: config.title };
+    },
+  };
+
+  // Both C1 and C2 match -> Both paths lead to step-4 (Linear incident)
+  const result = executeGraph(graph, DEFAULT_TRIGGER_PAYLOAD, overrides);
+  assert.equal(result.status, 'succeeded');
+  assert.equal(linearExecutions, 1);
+
+  const linearNodeOccurrences = result.nodes.filter((node) => node.nodeId === 'step-4');
+  assert.equal(linearNodeOccurrences.length, 1);
+  assert.equal(linearNodeOccurrences[0].status, 'succeeded');
+  assert.equal(linearNodeOccurrences[0].output.issueKey, 'MOCK-CONV');
+
+  // Both otherwise branches (step-5 and step-6) must be recorded as skipped
+  const skippedNodes = result.nodes.filter((node) => node.status === 'skipped');
+  assert.deepEqual(
+    skippedNodes.map((node) => node.nodeId).sort(),
+    ['step-5', 'step-6']
+  );
+});
+
+test('convergence through otherwise branch executes the shared target and skips inactive branch nodes', () => {
+  // Graph:
+  // T -> C1 (deployment.state == failure)
+  // C1 --match--> A1 (Slack #alerts)
+  // C1 --otherwise--> C2 (deployment.environment == staging)
+  // C2 --match--> A2 (Linear issue)
+  // C2 --otherwise--> A1 (Slack #alerts)
+  const graph = {
+    nodes: [
+      {
+        id: 'step-1',
+        type: 'trigger',
+        label: 'Deployment Trigger',
+        position: { x: 0, y: 100 },
+        config: { event: 'deploy' },
+      },
+      {
+        id: 'step-2',
+        type: 'condition',
+        label: 'Check failure',
+        position: { x: 200, y: 100 },
+        config: { field: 'deployment.state', operator: 'equals', value: 'failure' },
+      },
+      {
+        id: 'step-3',
+        type: 'condition',
+        label: 'Check staging',
+        position: { x: 400, y: 150 },
+        config: { field: 'deployment.environment', operator: 'equals', value: 'staging' },
+      },
+      {
+        id: 'step-4',
+        type: 'action',
+        label: 'Alert Slack',
+        position: { x: 650, y: 50 },
+        config: { handler: SLACK_HANDLER, channel: '#alerts' },
+      },
+      {
+        id: 'step-5',
+        type: 'action',
+        label: 'Log staging issue',
+        position: { x: 650, y: 200 },
+        config: { handler: LINEAR_HANDLER, title: 'Staging deploy issue' },
+      },
+    ],
+    edges: [
+      { id: 'e-1-2', source: 'step-1', target: 'step-2' },
+      { id: 'e-2-4-match', source: 'step-2', target: 'step-4', sourceHandle: 'match' },
+      { id: 'e-2-3-otherwise', source: 'step-2', target: 'step-3', sourceHandle: 'otherwise' },
+      { id: 'e-3-5-match', source: 'step-3', target: 'step-5', sourceHandle: 'match' },
+      { id: 'e-3-4-otherwise', source: 'step-3', target: 'step-4', sourceHandle: 'otherwise' },
+    ],
+  };
+
+  let slackCalls = 0;
+  let linearCalls = 0;
+  const overrides = {
+    [SLACK_HANDLER]: (config) => {
+      slackCalls += 1;
+      return { handler: SLACK_HANDLER, channel: config.channel, delivered: true };
+    },
+    [LINEAR_HANDLER]: (config) => {
+      linearCalls += 1;
+      return { handler: LINEAR_HANDLER, title: config.title, created: true };
+    },
+  };
+
+  // Case A: state = 'success', environment = 'production'
+  // C1 evaluates to 'otherwise' -> goes to C2
+  // C2 evaluates to 'otherwise' -> converges on step-4 (Slack)
+  // step-5 (Linear, exclusive to C2 match) must be skipped and never executed
+  const payload = {
+    deployment: {
+      environment: 'production',
+      state: 'success',
+    },
+  };
+
+  const result = executeGraph(graph, payload, overrides);
+  assert.equal(result.status, 'succeeded');
+  assert.equal(slackCalls, 1);
+  assert.equal(linearCalls, 0);
+
+  const executedNodeIds = result.nodes.filter((n) => n.status === 'succeeded').map((n) => n.nodeId);
+  assert.deepEqual(executedNodeIds, ['step-1', 'step-2', 'step-3', 'step-4']);
+
+  const skipped = result.nodes.find((n) => n.nodeId === 'step-5');
+  assert.equal(skipped.status, 'skipped');
+  assert.equal(Object.hasOwn(skipped, 'output'), false);
+
+  // Case B: state = 'success', environment = 'staging'
+  // C1 evaluates to 'otherwise' -> goes to C2
+  // C2 evaluates to 'match' -> goes to step-5 (Linear)
+  // step-4 (Slack) is not reached and must be recorded as skipped
+  slackCalls = 0;
+  linearCalls = 0;
+  const stagingPayload = {
+    deployment: {
+      environment: 'staging',
+      state: 'success',
+    },
+  };
+
+  const stagingResult = executeGraph(graph, stagingPayload, overrides);
+  assert.equal(stagingResult.status, 'succeeded');
+  assert.equal(slackCalls, 0);
+  assert.equal(linearCalls, 1);
+
+  const stagingExecutedIds = stagingResult.nodes.filter((n) => n.status === 'succeeded').map((n) => n.nodeId);
+  assert.deepEqual(stagingExecutedIds, ['step-1', 'step-2', 'step-3', 'step-5']);
+
+  const stagingSkipped = stagingResult.nodes.find((n) => n.nodeId === 'step-4');
+  assert.equal(stagingSkipped.status, 'skipped');
+});
+
 test('saved runs keep workflow execution counts and interrupted runs are closed', async () => {
   await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
   try {
