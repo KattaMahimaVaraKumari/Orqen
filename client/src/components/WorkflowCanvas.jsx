@@ -255,6 +255,31 @@ export default function WorkflowCanvas({
     }
   }
 
+  const connectorGeometries = edges.map(getEdgeGeometry).filter(Boolean)
+  const connectorPadding = 16
+  const connectorWidth = Math.ceil(Math.max(
+    0,
+    ...steps.map((step) => (
+      step.position.x + (step.type === 'condition' ? 340 : step.width)
+    )),
+    ...connectorGeometries.flatMap((geometry) => (
+      geometry.type === 'line'
+        ? [geometry.x1, geometry.x2]
+        : [geometry.startX, geometry.controlStartX, geometry.controlEndX, geometry.endX]
+    ))
+  ) + connectorPadding)
+  const connectorHeight = Math.ceil(Math.max(
+    0,
+    ...steps.map((step) => (
+      step.position.y + (step.type === 'condition' ? 190 : 150)
+    )),
+    ...connectorGeometries.flatMap((geometry) => (
+      geometry.type === 'line'
+        ? [geometry.y1, geometry.y2]
+        : [geometry.startY, geometry.endY]
+    ))
+  ) + connectorPadding)
+
   return (
     <div className="relative w-full h-full figma-canvas-grid overflow-auto select-none">
 
@@ -326,7 +351,13 @@ export default function WorkflowCanvas({
       )}
 
       {/* Primary SVG Connectors Layer */}
-      <svg className="absolute inset-0 w-[1050px] h-[520px] pointer-events-none z-0">
+      <svg
+        className="absolute left-0 top-0 pointer-events-none z-0"
+        style={{
+          width: `max(100%, ${connectorWidth}px)`,
+          height: `max(100%, ${connectorHeight}px)`,
+        }}
+      >
         <defs>
           <marker
             id="arrowhead"
