@@ -112,7 +112,18 @@ export default function ExecutionMonitor({ latestRun = null, isRunning = false, 
               <span>No executions recorded yet. Click &quot;Run workflow&quot; to execute this workflow.</span>
             </div>
           ) : (
-            <table className="w-full text-left text-xs">
+            <>
+              {latestRun.error && !nodes.some((node) => node.error === latestRun.error) && (
+                <div role="alert" className="mx-6 mt-3 rounded border border-[#f1cbc9] bg-[#fbeeed] px-3 py-2 text-xs leading-relaxed text-[#a8423f]">
+                  <span className="font-semibold">Run error:</span> {latestRun.error}
+                </div>
+              )}
+              {nodes.length === 0 ? (
+                <div className="flex min-h-16 items-center justify-center p-4 text-xs text-[#747f70]">
+                  <span>{latestRun.error ? 'No step details are available for this run.' : 'No step records are available for this run.'}</span>
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-[#e3e7df] text-[10px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
                   <th className="py-1.5 px-6">Step</th>
@@ -179,6 +190,8 @@ export default function ExecutionMonitor({ latestRun = null, isRunning = false, 
                 })}
               </tbody>
             </table>
+              )}
+            </>
           )}
         </div>
       )}
