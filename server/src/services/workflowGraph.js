@@ -2,6 +2,8 @@ const MAX_NODES = 50;
 const MAX_EDGES = 100;
 const MAX_COORDINATE = 10000;
 const CONDITION_OPERATORS = new Set(['equals', 'notEquals']);
+const CONDITION_FIELD_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+const BLOCKED_CONDITION_FIELD_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
 const ACTION_HANDLERS = new Set([
   'mock.slack.notify',
   'mock.linear.createIssue',
@@ -12,6 +14,12 @@ export class GraphValidationError extends Error {
     super(message);
     this.name = 'GraphValidationError';
   }
+}
+
+export function isValidConditionFieldPath(fieldPath) {
+  return typeof fieldPath === 'string'
+    && CONDITION_FIELD_PATH.test(fieldPath)
+    && !fieldPath.split('.').some((segment) => BLOCKED_CONDITION_FIELD_SEGMENTS.has(segment));
 }
 
 const LEGACY_DEFAULT_CONDITION = {
@@ -178,6 +186,11 @@ function normalizeConfig(type, config, index) {
 
   if (type === 'condition') {
     const field = requireText(config.field, `nodes[${index}].config.field`, 200);
+    if (!isValidConditionFieldPath(config.field)) {
+      throw new GraphValidationError(
+        `nodes[${index}].config.field must be a safe dotted field path`
+      );
+    }
     if (!CONDITION_OPERATORS.has(config.operator)) {
       throw new GraphValidationError(
         `nodes[${index}].config.operator must be equals or notEquals`

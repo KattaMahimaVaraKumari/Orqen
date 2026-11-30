@@ -70,6 +70,20 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     });
     assert.equal(invalidSave.response.status, 400);
 
+    const invalidFieldPathGraph = structuredClone(graphOne);
+    invalidFieldPathGraph.nodes[1].config.field = 'deployment..status';
+    const invalidFieldPathSave = await request(
+      baseUrl,
+      `/workflows/${workflowIds[0]}/graph`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(invalidFieldPathGraph),
+      }
+    );
+    assert.equal(invalidFieldPathSave.response.status, 400);
+    assert.match(invalidFieldPathSave.body.message, /safe dotted field path/);
+
     const invalidId = await request(baseUrl, '/workflows/not-an-object-id/graph');
     assert.equal(invalidId.response.status, 400);
     const missingWorkflow = await request(

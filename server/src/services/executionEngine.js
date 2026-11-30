@@ -1,5 +1,9 @@
 import Run from '../models/run.model.js';
-import { GraphValidationError, validateWorkflowGraph } from './workflowGraph.js';
+import {
+  GraphValidationError,
+  isValidConditionFieldPath,
+  validateWorkflowGraph,
+} from './workflowGraph.js';
 import {
   ACTION_HANDLER_ORDER,
   LINEAR_HANDLER,
@@ -7,8 +11,6 @@ import {
   SLACK_HANDLER,
 } from './mockHandlers.js';
 
-const FIELD_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
-const BLOCKED_PATH_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
 const OPERATORS = new Set(['equals', 'notEquals']);
 
 export const DEFAULT_TRIGGER_PAYLOAD = Object.freeze({
@@ -37,13 +39,10 @@ function isPlainObject(value) {
 }
 
 export function readFieldPath(input, fieldPath) {
-  if (typeof fieldPath !== 'string' || !FIELD_PATH.test(fieldPath)) {
+  if (!isValidConditionFieldPath(fieldPath)) {
     throw new Error('Condition field path is not allowed');
   }
   const parts = fieldPath.split('.');
-  if (parts.some((part) => BLOCKED_PATH_SEGMENTS.has(part))) {
-    throw new Error('Condition field path is not allowed');
-  }
 
   let current = input;
   for (const part of parts) {

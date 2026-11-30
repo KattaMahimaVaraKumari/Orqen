@@ -4,9 +4,48 @@ import {
   createDefaultWorkflowGraph,
   createLegacyDefaultWorkflowGraph,
   GraphValidationError,
+  isValidConditionFieldPath,
   isUntouchedLegacyDefaultGraph,
   validateWorkflowGraph,
 } from '../src/services/workflowGraph.js';
+
+test('condition field paths use the same safe format as execution', () => {
+  assert.equal(isValidConditionFieldPath('deployment.status'), true);
+
+  for (const fieldPath of [
+    '',
+    'deployment..status',
+    '.deployment.status',
+    'deployment.status.',
+    'deployment-status',
+    'deployment.__proto__',
+    'deployment.prototype',
+    'deployment.constructor',
+  ]) {
+    assert.equal(isValidConditionFieldPath(fieldPath), false, `${fieldPath} should be rejected`);
+  }
+});
+
+test('graph validation accepts valid condition paths and rejects invalid paths', () => {
+  const validGraph = createDefaultWorkflowGraph();
+  validGraph.nodes[1].config.field = 'deployment.status';
+  assert.equal(validateWorkflowGraph(validGraph).nodes[1].config.field, 'deployment.status');
+
+  const invalidCases = [
+    ['', /config\.field must be a non-empty string/],
+    ['deployment..status', /config\.field must be a safe dotted field path/],
+    ['deployment.__proto__', /config\.field must be a safe dotted field path/],
+  ];
+
+  for (const [fieldPath, expectedMessage] of invalidCases) {
+    const graph = createDefaultWorkflowGraph();
+    graph.nodes[1].config.field = fieldPath;
+    assert.throws(() => validateWorkflowGraph(graph), {
+      name: GraphValidationError.name,
+      message: expectedMessage,
+    });
+  }
+});
 
 test('default graph preserves the four canvas nodes, positions, and branches', () => {
   const graph = validateWorkflowGraph(createDefaultWorkflowGraph());
