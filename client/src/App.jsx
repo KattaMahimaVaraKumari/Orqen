@@ -262,6 +262,21 @@ export default function App() {
     }
   }
 
+  const handleCreateTemplateWorkflow = async (template) => {
+    const data = await createWorkflow({
+      name: template.title,
+      description: template.description,
+      intentText: template.description,
+      trigger: template.trigger,
+      status: 'Draft',
+      steps: template.graph.nodes.length,
+      graph: template.graph,
+    })
+    rememberWorkflow(data.workflow)
+    await refreshWorkflows()
+    navigateTo('studio', data.workflow.id)
+  }
+
   const handlePersistWorkflow = async (patch) => {
     if (selectedWorkflowId) {
       const data = await updateWorkflow(selectedWorkflowId, patch)
@@ -379,13 +394,7 @@ export default function App() {
 
         {currentPage === 'templates' && (
           <TemplatesPage 
-            onSelectTemplate={(t) => {
-              handleOpenStudioWithWorkflow({
-                name: t.title,
-                status: 'Draft',
-                description: t.description
-              })
-            }}
+            onSelectTemplate={handleCreateTemplateWorkflow}
           />
         )}
 

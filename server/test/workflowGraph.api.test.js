@@ -61,6 +61,43 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     }
 
     assert.notDeepEqual(graphOne, graphTwo);
+    const graphTemplate = structuredClone(graphOne);
+    graphTemplate.nodes[0].config.detail = 'persisted graph template input';
+    const createdFromTemplate = await request(baseUrl, '/workflows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Graph template creation test',
+        description: 'Created with a validated graph',
+        steps: graphTemplate.nodes.length,
+        graph: graphTemplate,
+      }),
+    });
+    assert.equal(createdFromTemplate.response.status, 201);
+    const templateWorkflowId = createdFromTemplate.body.workflow.id;
+    workflowIds.push(templateWorkflowId);
+    const persistedTemplateGraph = await request(
+      baseUrl,
+      `/workflows/${templateWorkflowId}/graph`
+    );
+    assert.equal(persistedTemplateGraph.response.status, 200);
+    assert.deepEqual(persistedTemplateGraph.body.graph, graphTemplate);
+
+    const workflowCountBeforeInvalidTemplate = await Workflow.countDocuments();
+    const invalidTemplateGraph = structuredClone(graphTemplate);
+    invalidTemplateGraph.nodes[1].config.operator = 'eval';
+    const invalidTemplate = await request(baseUrl, '/workflows', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Invalid graph template creation test',
+        graph: invalidTemplateGraph,
+      }),
+    });
+    assert.equal(invalidTemplate.response.status, 400);
+    assert.match(invalidTemplate.body.message, /operator must be equals or notEquals/);
+    assert.equal(await Workflow.countDocuments(), workflowCountBeforeInvalidTemplate);
+
     const invalidGraph = structuredClone(graphOne);
     invalidGraph.nodes[1].config.operator = 'eval';
     const invalidSave = await request(baseUrl, `/workflows/${workflowIds[0]}/graph`, {

@@ -237,10 +237,23 @@ export async function saveWorkflowGraph(req, res, next) {
 export async function createWorkflow(req, res, next) {
   try {
     if (!ensureDatabase(res, next)) return;
-    const { error, updates } = pickWorkflowFields(req.body || {}, { requireName: true });
+    const body = req.body || {};
+    const { error, updates } = pickWorkflowFields(body, { requireName: true });
     if (error) {
       return fail(res, next, 400, error);
     }
+
+    if (body.graph !== undefined) {
+      try {
+        updates.graph = validateWorkflowGraph(body.graph);
+      } catch (err) {
+        if (err instanceof GraphValidationError) {
+          return fail(res, next, 400, err.message);
+        }
+        throw err;
+      }
+    }
+
     const workflow = await Workflow.create(updates);
     res.status(201).json({ success: true, workflow: toWorkflowResponse(workflow) });
   } catch (err) {
