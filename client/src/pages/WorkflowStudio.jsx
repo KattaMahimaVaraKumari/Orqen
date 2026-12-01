@@ -154,6 +154,9 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
   const [intentDraft, setIntentDraft] = useState('')
   const [savingIntent, setSavingIntent] = useState(false)
   const [isRunning, setIsRunning] = useState(false)
+  const [triggerInputEditorOpen, setTriggerInputEditorOpen] = useState(false)
+  const [triggerInputDraft, setTriggerInputDraft] = useState('')
+  const [triggerInputError, setTriggerInputError] = useState('')
   const [latestRun, setLatestRun] = useState(null)
   const [latestRunLoading, setLatestRunLoading] = useState(Boolean(workflowId))
   const [latestRunError, setLatestRunError] = useState('')
@@ -593,12 +596,41 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
       return
     }
 
+    setTriggerInputDraft(JSON.stringify({
+      deployment: {
+        environment: 'production',
+        state: 'failure',
+        service: 'storefront',
+      },
+    }, null, 2))
+    setTriggerInputError('')
+    setTriggerInputEditorOpen(true)
+  }
+
+  const handleSubmitRun = async (event) => {
+    event.preventDefault()
+    if (isRunning) return
+
+    let triggerInput
+    try {
+      triggerInput = JSON.parse(triggerInputDraft)
+    } catch (error) {
+      setTriggerInputError(`Invalid JSON: ${error.message}`)
+      return
+    }
+    if (triggerInput === null || typeof triggerInput !== 'object' || Array.isArray(triggerInput)) {
+      setTriggerInputError('Trigger input must be a JSON object. Arrays, null, and primitive values are not allowed.')
+      return
+    }
+
+    setTriggerInputEditorOpen(false)
+    setTriggerInputError('')
     runLoadVersionRef.current += 1
     setLatestRunLoading(false)
     setLatestRunError('')
     setIsRunning(true)
     try {
-      const run = await runWorkflow(workflowId)
+      const run = await runWorkflow(workflowId, triggerInput)
       if (!mountedRef.current) return
       setLatestRun(run)
       onRunCompleted?.(run)
@@ -739,6 +771,78 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
                 className="rounded-[7px] bg-[#365a43] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#2b4935] disabled:opacity-60"
               >
                 {savingIntent ? 'Saving...' : 'Save intent'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {triggerInputEditorOpen && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#252e29]/30 p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setTriggerInputEditorOpen(false)
+              setTriggerInputError('')
+            }
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="trigger-input-title"
+            onSubmit={handleSubmitRun}
+            className="w-full max-w-2xl rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
+          >
+            <h2 id="trigger-input-title" className="text-sm font-semibold text-[#252e29]">
+              Configure trigger input
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-[#576558]">
+              Provide the JSON object for this run. This input is used only for the current execution.
+            </p>
+            <label htmlFor="trigger-input-json" className="mt-4 block text-xs font-medium text-[#576558]">
+              Trigger input (JSON)
+            </label>
+            <textarea
+              autoFocus
+              id="trigger-input-json"
+              value={triggerInputDraft}
+              onChange={(event) => {
+                setTriggerInputDraft(event.target.value)
+                if (triggerInputError) setTriggerInputError('')
+              }}
+              rows={12}
+              spellCheck="false"
+              aria-invalid={Boolean(triggerInputError)}
+              aria-describedby={triggerInputError ? 'trigger-input-error' : 'trigger-input-hint'}
+              className="mt-2 w-full resize-y rounded-lg border border-[#d8e0d0] bg-[#f7f8f5] p-3 font-mono text-xs leading-relaxed text-[#252e29] focus:border-[#365a43] focus:outline-none"
+            />
+            {triggerInputError ? (
+              <p id="trigger-input-error" role="alert" className="mt-2 text-xs leading-relaxed text-[#a8423f]">
+                {triggerInputError}
+              </p>
+            ) : (
+              <p id="trigger-input-hint" className="mt-2 text-[10px] text-[#747f70]">
+                The root value must be an object, for example {'{'}&quot;deployment&quot;: {'{'}...{'}'}{'}'}.
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setTriggerInputEditorOpen(false)
+                  setTriggerInputError('')
+                }}
+                className="rounded-[7px] border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isRunning}
+                className="rounded-[7px] bg-[#365a43] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#2b4935] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Run Workflow
               </button>
             </div>
           </form>

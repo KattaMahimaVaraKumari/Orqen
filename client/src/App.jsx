@@ -9,6 +9,7 @@ import TemplatesPage from './pages/TemplatesPage'
 import SettingsPage from './pages/SettingsPage'
 import {
   listWorkflows,
+  getWorkflow,
   createWorkflow,
   updateWorkflow,
   toStudioWorkflow,
@@ -49,6 +50,8 @@ export default function App() {
   const [workflowsError, setWorkflowsError] = useState('')
   const [creating, setCreating] = useState(false)
   const workflowRequestVersionRef = useRef(0)
+  const studioOpenRequestVersionRef = useRef(0)
+  const [unavailableWorkflow, setUnavailableWorkflow] = useState(null)
   const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedWorkflowId)
   const currentWorkflow = selectedWorkflow ? toStudioWorkflow(selectedWorkflow) : draftWorkflow
 
@@ -62,15 +65,26 @@ export default function App() {
       setWorkflows(nextWorkflows)
       setWorkflowsError('')
       if (initial) {
-        setSelectedWorkflowId((currentId) => {
-          if (nextWorkflows.some((workflow) => workflow.id === currentId)) return currentId
-          const fallback = nextWorkflows.find((workflow) => workflow.name === 'Deployment guardian') || nextWorkflows[0]
-          return fallback?.id || null
-        })
+        const requestedId = getWorkflowIdFromUrl()
+        if (requestedId && !nextWorkflows.some((workflow) => workflow.id === requestedId)) {
+          setSelectedWorkflowId(null)
+          handleOpenStudioWithWorkflow({ id: requestedId, name: 'Workflow' }, false)
+        } else {
+          setSelectedWorkflowId((currentId) => {
+            if (nextWorkflows.some((workflow) => workflow.id === currentId)) return currentId
+            const fallback = nextWorkflows.find((workflow) => workflow.name === 'Deployment guardian') || nextWorkflows[0]
+            return fallback?.id || null
+          })
+        }
       }
     } catch (err) {
       if (requestVersion === workflowRequestVersionRef.current) {
         setWorkflowsError(err.message || 'Could not load workflows')
+        const requestedId = initial ? getWorkflowIdFromUrl() : null
+        if (requestedId) {
+          setSelectedWorkflowId(null)
+          handleOpenStudioWithWorkflow({ id: requestedId, name: 'Workflow' }, false)
+        }
       }
     } finally {
       if (requestVersion === workflowRequestVersionRef.current && initial) {
@@ -82,11 +96,18 @@ export default function App() {
   // Synchronize browser history and popstate for back/forward buttons
   useEffect(() => {
     const handlePopState = () => {
-      setCurrentPage(getPageFromUrl())
+      const page = getPageFromUrl()
+      setCurrentPage(page)
       const requestedId = getWorkflowIdFromUrl()
+      if (page === 'studio' && requestedId) {
+        handleOpenStudioWithWorkflow({ id: requestedId, name: 'Workflow' }, false)
+        return
+      }
+      studioOpenRequestVersionRef.current += 1
+      setUnavailableWorkflow(null)
       const fallback = workflows.find((workflow) => workflow.name === 'Deployment guardian') || workflows[0]
       setSelectedWorkflowId(
-        workflows.some((workflow) => workflow.id === requestedId)
+        workflows.some((workflow) => workflow.id === requestedId && page === 'studio')
           ? requestedId
           : fallback?.id || null
       )
@@ -104,6 +125,10 @@ export default function App() {
 
   const navigateTo = (pageId, workflowId = selectedWorkflowId) => {
     setCurrentPage(pageId)
+    if (pageId !== 'studio' || !workflowId) {
+      studioOpenRequestVersionRef.current += 1
+      setUnavailableWorkflow(null)
+    }
     const newPath = pageId === 'studio' ? '/' : `/${pageId}`
     const newUrl = pageId === 'studio' && workflowId
       ? `${newPath}?workflowId=${encodeURIComponent(workflowId)}`
@@ -113,11 +138,54 @@ export default function App() {
     }
   }
 
-  const handleOpenStudioWithWorkflow = (wf) => {
+  const handleOpenStudioWithWorkflow = async (wf, updateHistory = true) => {
     if (wf?.id) {
-      setSelectedWorkflowId(wf.id)
-      navigateTo('studio', wf.id)
+      const activeWorkflow = workflows.find((workflow) => workflow.id === wf.id)
+      if (activeWorkflow) {
+        studioOpenRequestVersionRef.current += 1
+        setUnavailableWorkflow(null)
+        setSelectedWorkflowId(wf.id)
+        if (updateHistory) navigateTo('studio', wf.id)
+        else setCurrentPage('studio')
+        return
+      }
+
+      setSelectedWorkflowId(null)
+      if (updateHistory) navigateTo('studio', null)
+      else setCurrentPage('studio')
+      const requestVersion = ++studioOpenRequestVersionRef.current
+      setUnavailableWorkflow({
+        id: wf.id,
+        name: wf.name || wf.title || 'Workflow',
+        state: 'loading',
+      })
+      try {
+        const workflow = await getWorkflow(wf.id)
+        if (requestVersion !== studioOpenRequestVersionRef.current) return
+        if (workflow.isArchived || workflow.archivedAt) {
+          setUnavailableWorkflow({
+            id: wf.id,
+            name: workflow.name || wf.name || wf.title || 'Workflow',
+            state: 'archived',
+          })
+          return
+        }
+        rememberWorkflow(workflow)
+        setUnavailableWorkflow(null)
+        if (updateHistory) navigateTo('studio', workflow.id)
+      } catch (err) {
+        if (requestVersion === studioOpenRequestVersionRef.current) {
+          setUnavailableWorkflow({
+            id: wf.id,
+            name: wf.name || wf.title || 'Workflow',
+            state: 'unavailable',
+            message: err.message || 'This workflow is no longer available.',
+          })
+        }
+      }
     } else if (wf && (wf.name || wf.title)) {
+      studioOpenRequestVersionRef.current += 1
+      setUnavailableWorkflow(null)
       setSelectedWorkflowId(null)
       const draft = {
         title: wf.name || wf.title || 'Custom Workflow',
@@ -131,9 +199,25 @@ export default function App() {
         lastRunState: wf.lastRunState || 'success',
       }
       setDraftWorkflow(draft)
-      navigateTo('studio', null)
+      if (updateHistory) navigateTo('studio', null)
+      else setCurrentPage('studio')
     } else {
-      navigateTo('studio')
+      if (updateHistory) navigateTo('studio')
+      else setCurrentPage('studio')
+    }
+  }
+
+  const handleWorkflowArchived = async (workflow) => {
+    setWorkflows((currentWorkflows) =>
+      currentWorkflows.filter((item) => item.id !== workflow.id)
+    )
+    await refreshWorkflows()
+    if (selectedWorkflowId === workflow.id) {
+      studioOpenRequestVersionRef.current += 1
+      setSelectedWorkflowId(null)
+      setDraftWorkflow(EMPTY_STUDIO)
+      setUnavailableWorkflow(null)
+      navigateTo('workflows', null)
     }
   }
 
@@ -212,7 +296,45 @@ export default function App() {
 
       {/* 2. Dynamic Router Viewport */}
       <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
-        {currentPage === 'studio' && (
+        {currentPage === 'studio' && unavailableWorkflow ? (
+          <section className="flex-1 flex items-center justify-center bg-[#f7f8f5] p-8" aria-live="polite">
+            <div className="w-full max-w-lg rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-6 shadow-[0_2px_8px_rgba(30,46,26,0.03)]">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#747f70]">
+                Workflow unavailable
+              </p>
+              <h1 className="mt-2 text-xl font-semibold tracking-[-0.03em] text-[#252e29]">
+                {unavailableWorkflow.state === 'loading'
+                  ? 'Checking workflow...'
+                  : unavailableWorkflow.state === 'archived'
+                    ? 'This workflow has been archived'
+                    : 'This workflow is unavailable'}
+              </h1>
+              <p className="mt-2 text-sm leading-6 text-[#576558]">
+                {unavailableWorkflow.state === 'loading'
+                  ? 'Loading the workflow status before opening Studio.'
+                  : unavailableWorkflow.state === 'archived'
+                    ? `"${unavailableWorkflow.name}" can no longer be edited or run. Its saved execution history is still available.`
+                    : unavailableWorkflow.message || `"${unavailableWorkflow.name}" could not be opened.`}
+              </p>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('runs', null)}
+                  className="rounded-[7px] bg-[#365a43] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#2b4935]"
+                >
+                  Back to execution history
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateTo('workflows', null)}
+                  className="rounded-[7px] border border-[#d8e0d0] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee]"
+                >
+                  View workflows
+                </button>
+              </div>
+            </div>
+          </section>
+        ) : currentPage === 'studio' && (
           <WorkflowStudio 
             key={currentWorkflow?.id || currentWorkflow?.title || 'studio-draft'}
             workflow={currentWorkflow}
@@ -240,6 +362,8 @@ export default function App() {
             onOpenStudio={handleOpenStudioWithWorkflow}
             onCreateWorkflow={handleCreateWorkflow}
             onRunsChanged={() => refreshWorkflows()}
+            onWorkflowRenamed={() => refreshWorkflows()}
+            onWorkflowArchived={handleWorkflowArchived}
           />
         )}
 

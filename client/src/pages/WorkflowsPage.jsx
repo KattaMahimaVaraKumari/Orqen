@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
-import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2 } from 'lucide-react'
-import { runWorkflow } from '../services/workflowApi'
+import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2, Pencil, X, Archive } from 'lucide-react'
+import { archiveWorkflow, runWorkflow, updateWorkflow } from '../services/workflowApi'
 
 function formatLastRun(timestamp) {
   if (!timestamp || timestamp === 'Never') return 'Never'
@@ -16,15 +16,85 @@ export default function WorkflowsPage({
   onOpenStudio,
   onCreateWorkflow,
   onRunsChanged,
+  onWorkflowRenamed,
+  onWorkflowArchived,
 }) {
   const [filter, setFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [runningIds, setRunningIds] = useState(new Set())
   const [notification, setNotification] = useState(null)
+  const [workflowToRename, setWorkflowToRename] = useState(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [renameError, setRenameError] = useState('')
+  const [renaming, setRenaming] = useState(false)
+  const [workflowToArchive, setWorkflowToArchive] = useState(null)
+  const [archiveError, setArchiveError] = useState('')
+  const [archiving, setArchiving] = useState(false)
 
   const showToast = (msg, isError = false) => {
     setNotification({ message: msg, isError })
     setTimeout(() => setNotification(null), 3000)
+  }
+
+  const openRenameDialog = (event, workflow) => {
+    event.stopPropagation()
+    setWorkflowToRename(workflow)
+    setRenameDraft(workflow.name)
+    setRenameError('')
+  }
+
+  const closeRenameDialog = () => {
+    if (renaming) return
+    setWorkflowToRename(null)
+    setRenameDraft('')
+    setRenameError('')
+  }
+
+  const handleRenameWorkflow = async (event) => {
+    event.preventDefault()
+    const name = renameDraft.trim()
+    if (!name) {
+      setRenameError('Workflow name is required.')
+      return
+    }
+    if (!workflowToRename || renaming) return
+
+    setRenaming(true)
+    setRenameError('')
+    try {
+      await updateWorkflow(workflowToRename.id, { name })
+      await onWorkflowRenamed?.()
+      setWorkflowToRename(null)
+      setRenameDraft('')
+      showToast(`Workflow renamed to "${name}".`)
+    } catch (err) {
+      setRenameError(err.message || 'Could not rename workflow.')
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  const closeArchiveDialog = () => {
+    if (archiving) return
+    setWorkflowToArchive(null)
+    setArchiveError('')
+  }
+
+  const handleArchiveWorkflow = async () => {
+    if (!workflowToArchive || archiving) return
+    setArchiving(true)
+    setArchiveError('')
+    try {
+      await archiveWorkflow(workflowToArchive.id)
+      const archivedWorkflow = workflowToArchive
+      setWorkflowToArchive(null)
+      showToast(`"${archivedWorkflow.name}" was archived. Its run history is preserved.`)
+      await onWorkflowArchived?.(archivedWorkflow)
+    } catch (err) {
+      setArchiveError(err.message || 'Could not archive workflow.')
+    } finally {
+      setArchiving(false)
+    }
   }
 
   const handleRunWorkflow = async (e, wf) => {
@@ -203,6 +273,28 @@ export default function WorkflowsPage({
                   </div>
 
                   <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(event) => openRenameDialog(event, wf)}
+                      className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#d8e0d0] bg-[#fdfffc] px-2.5 py-1.5 text-xs font-medium text-[#576558] transition hover:bg-[#eef2ea] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
+                      aria-label={`Rename ${wf.name}`}
+                    >
+                      <Pencil className="h-3 w-3" />
+                      <span>Rename</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setWorkflowToArchive(wf)
+                        setArchiveError('')
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#e3d5d2] bg-[#fdfffc] px-2.5 py-1.5 text-xs font-medium text-[#8c514b] transition hover:bg-[#f8eeec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a8423f]"
+                      aria-label={`Archive ${wf.name}`}
+                    >
+                      <Archive className="h-3 w-3" />
+                      <span>Archive</span>
+                    </button>
                     <button 
                       onClick={(e) => handleRunWorkflow(e, wf)}
                       disabled={runningIds.has(wf.id)}
@@ -237,6 +329,145 @@ export default function WorkflowsPage({
           </div>
         </div>
       </div>
+      {workflowToRename && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeRenameDialog()
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rename-workflow-title"
+            onSubmit={handleRenameWorkflow}
+            className="w-full max-w-md rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="rename-workflow-title" className="text-sm font-semibold text-[#252e29]">
+                  Rename workflow
+                </h2>
+                <p className="mt-1 text-xs text-[#576558]">
+                  Choose a clear name for this workflow.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeRenameDialog}
+                disabled={renaming}
+                aria-label="Close rename dialog"
+                className="rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43] disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label htmlFor="rename-workflow-name" className="mt-4 block text-xs font-medium text-[#576558]">
+              Workflow name
+            </label>
+            <input
+              autoFocus
+              id="rename-workflow-name"
+              type="text"
+              value={renameDraft}
+              maxLength={120}
+              disabled={renaming}
+              onChange={(event) => {
+                setRenameDraft(event.target.value)
+                if (renameError) setRenameError('')
+              }}
+              aria-invalid={Boolean(renameError)}
+              aria-describedby={renameError ? 'rename-workflow-error' : undefined}
+              className="mt-2 w-full rounded-lg border border-[#d8e0d0] bg-white px-3 py-2 text-sm text-[#252e29] focus:border-[#365a43] focus:outline-none disabled:bg-[#f7f8f5]"
+            />
+            {renameError && (
+              <p id="rename-workflow-error" role="alert" className="mt-2 text-xs text-[#a8423f]">
+                {renameError}
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeRenameDialog}
+                disabled={renaming}
+                className="rounded-[7px] border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee] disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={renaming}
+                className="inline-flex items-center gap-2 rounded-[7px] bg-[#365a43] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#2b4935] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {renaming && <Loader2 className="h-3 w-3 animate-spin" />}
+                {renaming ? 'Saving...' : 'Save name'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {workflowToArchive && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closeArchiveDialog()
+          }}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="archive-workflow-title"
+            aria-describedby="archive-workflow-description"
+            className="w-full max-w-md rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="archive-workflow-title" className="text-sm font-semibold text-[#252e29]">
+                  Archive workflow?
+                </h2>
+                <p id="archive-workflow-description" className="mt-1 text-xs leading-5 text-[#576558]">
+                  <span className="font-semibold text-[#252e29]">{workflowToArchive.name}</span> will
+                  be removed from the workflow list and can no longer be edited or run. Existing
+                  execution history will remain available.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeArchiveDialog}
+                disabled={archiving}
+                aria-label="Close archive dialog"
+                className="rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43] disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {archiveError && (
+              <p role="alert" className="mt-3 text-xs text-[#a8423f]">
+                {archiveError}
+              </p>
+            )}
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={closeArchiveDialog}
+                disabled={archiving}
+                className="rounded-[7px] border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee] disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleArchiveWorkflow}
+                disabled={archiving}
+                className="inline-flex items-center gap-2 rounded-[7px] bg-[#a8423f] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#8e3734] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {archiving && <Loader2 className="h-3 w-3 animate-spin" />}
+                {archiving ? 'Archiving...' : 'Archive workflow'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

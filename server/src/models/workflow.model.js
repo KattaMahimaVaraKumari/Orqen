@@ -82,6 +82,10 @@ const workflowSchema = new mongoose.Schema(
       enum: ['success', 'failed'],
       default: 'success',
     },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
     graph: {
       type: workflowGraphSchema,
       default: createDefaultWorkflowGraph,

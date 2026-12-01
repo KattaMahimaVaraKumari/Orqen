@@ -26,6 +26,11 @@ export function listWorkflows() {
   return request('/api/workflows')
 }
 
+export async function getWorkflow(id) {
+  const data = await request(`/api/workflows/${encodeURIComponent(id)}`)
+  return data.workflow
+}
+
 export function createWorkflow(payload) {
   return request('/api/workflows', {
     method: 'POST',
@@ -37,6 +42,12 @@ export function updateWorkflow(id, payload) {
   return request(`/api/workflows/${encodeURIComponent(id)}`, {
     method: 'PUT',
     body: JSON.stringify(payload),
+  })
+}
+
+export function archiveWorkflow(id) {
+  return request(`/api/workflows/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   })
 }
 
