@@ -205,6 +205,27 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
 
     const exceedLimitRes = await request(baseUrl, '/runs?limit=101');
     assert.equal(exceedLimitRes.response.status, 400);
+
+    const failedRunStartedAt = new Date(Date.now() + 1000);
+    await Run.create({
+      workflow: workflowId,
+      workflowName: 'Guardian Test Workflow',
+      status: 'failed',
+      startedAt: failedRunStartedAt,
+      finishedAt: new Date(failedRunStartedAt.getTime() + 100),
+      triggerInput: {},
+      nodes: [],
+      error: 'Test failure summary',
+    });
+    const workflowListRes = await request(baseUrl, '/workflows');
+    assert.equal(workflowListRes.response.status, 200);
+    const workflowSummary = workflowListRes.body.workflows.find((workflow) => workflow.id === workflowId);
+    const secondWorkflowSummary = workflowListRes.body.workflows.find((workflow) => workflow.id === workflowId2);
+    assert.equal(workflowSummary.executions, 3);
+    assert.equal(workflowSummary.lastRunState, 'failed');
+    assert.equal(workflowSummary.lastRun, failedRunStartedAt.toISOString());
+    assert.equal(secondWorkflowSummary.executions, 1);
+    assert.equal(secondWorkflowSummary.lastRunState, 'succeeded');
   } finally {
     if (createdWorkflowIds.length > 0) {
       await Workflow.deleteMany({

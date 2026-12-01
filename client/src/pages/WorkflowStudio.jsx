@@ -5,7 +5,13 @@ import WorkflowCanvas from '../components/WorkflowCanvas'
 import { IntentCapsule } from '../components/IntentCapsule'
 import StepConfiguration from '../components/StepConfiguration'
 import ExecutionMonitor from '../components/ExecutionMonitor'
-import { getWorkflowGraph, saveWorkflowGraph, runWorkflow } from '../services/workflowApi'
+import {
+  getWorkflowGraph,
+  saveWorkflowGraph,
+  runWorkflow,
+  listRuns,
+  getRun,
+} from '../services/workflowApi'
 
 function getInspectorStep(graph) {
   const condition = graph.nodes.find((node) => node.type === 'condition')
@@ -118,7 +124,7 @@ function getGraphStructureError(graph) {
   return ''
 }
 
-export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
+export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompleted }) {
   const workflowId = workflow?.id
   const [graph, setGraph] = useState(null)
   const [graphLoading, setGraphLoading] = useState(Boolean(workflowId))
@@ -135,6 +141,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const graphSaveErrorRef = useRef('')
   const invalidConfigurationRef = useRef(null)
   const graphLoadVersionRef = useRef(0)
+  const runLoadVersionRef = useRef(0)
   const graphVersionRef = useRef(0)
   const savedGraphVersionRef = useRef(0)
   const saveQueueRef = useRef(Promise.resolve())
@@ -148,6 +155,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
   const [savingIntent, setSavingIntent] = useState(false)
   const [isRunning, setIsRunning] = useState(false)
   const [latestRun, setLatestRun] = useState(null)
+  const [latestRunLoading, setLatestRunLoading] = useState(Boolean(workflowId))
+  const [latestRunError, setLatestRunError] = useState('')
 
   const updateGraphSaveStatus = (status) => {
     graphSaveStatusRef.current = status
@@ -215,6 +224,43 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
       .finally(() => {
         if (active && requestVersion === graphLoadVersionRef.current) {
           setGraphLoading(false)
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [workflowId])
+
+  useEffect(() => {
+    let active = true
+    const requestVersion = ++runLoadVersionRef.current
+    setLatestRun(null)
+    setLatestRunError('')
+    setLatestRunLoading(Boolean(workflowId))
+
+    if (!workflowId) {
+      setLatestRunLoading(false)
+      return () => {
+        active = false
+      }
+    }
+
+    listRuns({ workflowId, limit: 1 })
+      .then(async (runs) => {
+        if (!active || requestVersion !== runLoadVersionRef.current || !runs.length) return
+        const run = await getRun(runs[0].id)
+        if (!active || requestVersion !== runLoadVersionRef.current) return
+        setLatestRun(run)
+      })
+      .catch((error) => {
+        if (active && requestVersion === runLoadVersionRef.current) {
+          setLatestRunError(error.message || 'Could not load the latest workflow run.')
+        }
+      })
+      .finally(() => {
+        if (active && requestVersion === runLoadVersionRef.current) {
+          setLatestRunLoading(false)
         }
       })
 
@@ -547,11 +593,15 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
       return
     }
 
+    runLoadVersionRef.current += 1
+    setLatestRunLoading(false)
+    setLatestRunError('')
     setIsRunning(true)
     try {
       const run = await runWorkflow(workflowId)
       if (!mountedRef.current) return
       setLatestRun(run)
+      onRunCompleted?.(run)
       if (run.status === 'succeeded') {
         showToast(`Workflow executed successfully! All ${run.nodes?.length || 4} steps completed.`)
       } else if (run.status === 'failed') {
@@ -763,7 +813,13 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
           </div>
 
           {/* Bottom Execution Monitor Toggle & Drawer */}
-          <ExecutionMonitor latestRun={latestRun} isRunning={isRunning} defaultExpanded={false} />
+          <ExecutionMonitor
+            latestRun={latestRun}
+            latestRunLoading={latestRunLoading}
+            latestRunError={latestRunError}
+            isRunning={isRunning}
+            defaultExpanded={false}
+          />
         </div>
 
         {/* Right Step Configuration Inspector (Figma: 320px) */}
@@ -772,6 +828,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow }) {
             step={selectedStep}
             graph={graph}
             latestRun={latestRun}
+            latestRunLoading={latestRunLoading}
+            latestRunError={latestRunError}
             onClose={() => setShowInspector(false)}
             onConfigChange={handleNodeConfigChange}
             onValidationChange={handleConfigurationValidationChange}

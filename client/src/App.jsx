@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import WorkspaceNavigation from './components/WorkspaceNavigation'
 import WorkflowStudio from './pages/WorkflowStudio'
 import OverviewPage from './pages/OverviewPage'
@@ -48,8 +48,36 @@ export default function App() {
   const [workflowsLoading, setWorkflowsLoading] = useState(true)
   const [workflowsError, setWorkflowsError] = useState('')
   const [creating, setCreating] = useState(false)
+  const workflowRequestVersionRef = useRef(0)
   const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedWorkflowId)
   const currentWorkflow = selectedWorkflow ? toStudioWorkflow(selectedWorkflow) : draftWorkflow
+
+  const refreshWorkflows = async (initial = false) => {
+    const requestVersion = ++workflowRequestVersionRef.current
+    if (initial) setWorkflowsLoading(true)
+    try {
+      const data = await listWorkflows()
+      if (requestVersion !== workflowRequestVersionRef.current) return
+      const nextWorkflows = data.workflows || []
+      setWorkflows(nextWorkflows)
+      setWorkflowsError('')
+      if (initial) {
+        setSelectedWorkflowId((currentId) => {
+          if (nextWorkflows.some((workflow) => workflow.id === currentId)) return currentId
+          const fallback = nextWorkflows.find((workflow) => workflow.name === 'Deployment guardian') || nextWorkflows[0]
+          return fallback?.id || null
+        })
+      }
+    } catch (err) {
+      if (requestVersion === workflowRequestVersionRef.current) {
+        setWorkflowsError(err.message || 'Could not load workflows')
+      }
+    } finally {
+      if (requestVersion === workflowRequestVersionRef.current && initial) {
+        setWorkflowsLoading(false)
+      }
+    }
+  }
 
   // Synchronize browser history and popstate for back/forward buttons
   useEffect(() => {
@@ -68,32 +96,9 @@ export default function App() {
   }, [workflows])
 
   useEffect(() => {
-    let cancelled = false
-
-    async function loadWorkflows() {
-      try {
-        const data = await listWorkflows()
-        if (cancelled) return
-        const nextWorkflows = data.workflows || []
-        setWorkflows(nextWorkflows)
-        setWorkflowsError('')
-        setSelectedWorkflowId((currentId) => {
-          if (nextWorkflows.some((workflow) => workflow.id === currentId)) return currentId
-          const fallback = nextWorkflows.find((workflow) => workflow.name === 'Deployment guardian') || nextWorkflows[0]
-          return fallback?.id || null
-        })
-      } catch (err) {
-        if (!cancelled) {
-          setWorkflowsError(err.message || 'Could not load workflows')
-        }
-      } finally {
-        if (!cancelled) setWorkflowsLoading(false)
-      }
-    }
-
-    loadWorkflows()
+    refreshWorkflows(true)
     return () => {
-      cancelled = true
+      workflowRequestVersionRef.current += 1
     }
   }, [])
 
@@ -133,10 +138,18 @@ export default function App() {
   }
 
   const rememberWorkflow = (workflow) => {
-    setWorkflows((prev) => sortWorkflows([
-      workflow,
-      ...prev.filter((item) => item.id !== workflow.id),
-    ]))
+    setWorkflows((prev) => {
+      const existing = prev.find((item) => item.id === workflow.id)
+      const updated = existing
+        ? {
+            ...workflow,
+            executions: existing.executions,
+            lastRun: existing.lastRun,
+            lastRunState: existing.lastRunState,
+          }
+        : workflow
+      return sortWorkflows([updated, ...prev.filter((item) => item.id !== workflow.id)])
+    })
     setSelectedWorkflowId(workflow.id)
   }
 
@@ -204,6 +217,7 @@ export default function App() {
             key={currentWorkflow?.id || currentWorkflow?.title || 'studio-draft'}
             workflow={currentWorkflow}
             onPersistWorkflow={handlePersistWorkflow}
+            onRunCompleted={() => refreshWorkflows()}
           />
         )}
 
@@ -225,6 +239,7 @@ export default function App() {
             error={workflowsError}
             onOpenStudio={handleOpenStudioWithWorkflow}
             onCreateWorkflow={handleCreateWorkflow}
+            onRunsChanged={() => refreshWorkflows()}
           />
         )}
 

@@ -2,7 +2,21 @@ import React, { useState } from 'react'
 import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2 } from 'lucide-react'
 import { runWorkflow } from '../services/workflowApi'
 
-export default function WorkflowsPage({ workflows = [], loading = false, error = '', onOpenStudio, onCreateWorkflow }) {
+function formatLastRun(timestamp) {
+  if (!timestamp || timestamp === 'Never') return 'Never'
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return timestamp
+  return date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+}
+
+export default function WorkflowsPage({
+  workflows = [],
+  loading = false,
+  error = '',
+  onOpenStudio,
+  onCreateWorkflow,
+  onRunsChanged,
+}) {
   const [filter, setFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [runningIds, setRunningIds] = useState(new Set())
@@ -25,6 +39,7 @@ export default function WorkflowsPage({ workflows = [], loading = false, error =
     setRunningIds((prev) => new Set(prev).add(id))
     try {
       const run = await runWorkflow(id)
+      onRunsChanged?.()
       if (run.status === 'succeeded') {
         showToast(`"${wf.name}" executed successfully! All ${run.nodes?.length || 4} steps completed.`)
       } else if (run.status === 'failed') {
@@ -135,7 +150,12 @@ export default function WorkflowsPage({ workflows = [], loading = false, error =
               <div className="p-5 text-xs text-[#a8423f]" role="alert">{error}</div>
             ) : filtered.length === 0 ? (
               <div className="p-5 text-xs text-[#747f70]">No workflows found.</div>
-            ) : filtered.map((wf) => (
+            ) : filtered.map((wf) => {
+              const hasRun = Boolean(wf.lastRunState)
+              const successfulRun = wf.lastRunState === 'succeeded' || wf.lastRunState === 'success'
+              const runStatusLabel = successfulRun ? 'succeeded' : wf.lastRunState
+
+              return (
               <div 
                 key={wf.id}
                 onClick={() => onOpenStudio(wf)}
@@ -172,12 +192,14 @@ export default function WorkflowsPage({ workflows = [], loading = false, error =
                 <div className="flex items-center justify-between md:justify-end gap-6 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-[#e3e7df]">
                   <div className="text-left md:text-right text-xs">
                     <span className={`font-mono flex items-center gap-1 ${
-                      (wf.lastRunState || wf.state) === 'success' ? 'text-[#365a43]' : 'text-[#a8423f]'
+                      !hasRun ? 'text-[#747f70]' : successfulRun ? 'text-[#365a43]' : 'text-[#a8423f]'
                     }`}>
-                      {(wf.lastRunState || wf.state) === 'success' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                      {wf.lastRunState || wf.state}
+                      {hasRun && (successfulRun
+                        ? <CheckCircle2 className="w-3.5 h-3.5" />
+                        : <XCircle className="w-3.5 h-3.5" />)}
+                      {hasRun ? runStatusLabel : 'No runs yet'}
                     </span>
-                    <span className="text-[10px] text-[#747f70] font-mono">{wf.lastRun}</span>
+                    <span className="text-[10px] text-[#747f70] font-mono">{formatLastRun(wf.lastRun)}</span>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -210,7 +232,8 @@ export default function WorkflowsPage({ workflows = [], loading = false, error =
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       </div>

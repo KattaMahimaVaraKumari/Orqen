@@ -1,4 +1,5 @@
 import Workflow from '../models/workflow.model.js';
+import Run from '../models/run.model.js';
 import { getDatabaseStatus } from '../config/db.js';
 import {
   createDefaultWorkflowGraph,
@@ -9,7 +10,7 @@ import {
 const STATUSES = ['Active', 'Draft', 'Paused'];
 const RUN_STATES = ['success', 'failed'];
 
-function toWorkflowResponse(doc) {
+function toWorkflowResponse(doc, runSummary) {
   return {
     id: doc._id.toString(),
     name: doc.name,
@@ -18,9 +19,11 @@ function toWorkflowResponse(doc) {
     trigger: doc.trigger || 'Manual',
     status: doc.status,
     steps: doc.steps,
-    executions: doc.executions,
-    lastRun: doc.lastRun,
-    lastRunState: doc.lastRunState,
+    executions: runSummary ? runSummary.executions : doc.executions,
+    lastRun: runSummary
+      ? runSummary.latestRunAt?.toISOString() || 'Never'
+      : doc.lastRun,
+    lastRunState: runSummary ? runSummary.lastRunState : doc.lastRunState,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -115,9 +118,32 @@ export async function listWorkflows(req, res, next) {
   try {
     if (!ensureDatabase(res, next)) return;
     const workflows = await Workflow.find().sort({ updatedAt: -1, _id: 1 });
+    const runSummaries = workflows.length > 0
+      ? await Run.aggregate([
+          { $match: { workflow: { $in: workflows.map((workflow) => workflow._id) } } },
+          { $sort: { startedAt: -1, createdAt: -1 } },
+          {
+            $group: {
+              _id: '$workflow',
+              executions: { $sum: 1 },
+              lastRunState: { $first: '$status' },
+              latestRunAt: { $first: '$startedAt' },
+            },
+          },
+        ])
+      : [];
+    const summariesByWorkflowId = new Map(
+      runSummaries.map((summary) => [summary._id.toString(), summary])
+    );
+    const emptyRunSummary = { executions: 0, latestRunAt: null, lastRunState: null };
     res.status(200).json({
       success: true,
-      workflows: workflows.map(toWorkflowResponse),
+      workflows: workflows.map((workflow) => (
+        toWorkflowResponse(
+          workflow,
+          summariesByWorkflowId.get(workflow._id.toString()) || emptyRunSummary
+        )
+      )),
     });
   } catch (err) {
     next(err);

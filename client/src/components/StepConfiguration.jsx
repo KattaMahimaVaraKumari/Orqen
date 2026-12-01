@@ -66,6 +66,8 @@ export default function StepConfiguration({
   step,
   graph = null,
   latestRun = null,
+  latestRunLoading = false,
+  latestRunError = '',
   onClose,
   onConfigChange,
   onValidationChange,
@@ -216,7 +218,15 @@ export default function StepConfiguration({
                 )}
               </div>
 
-              {!latestRun ? (
+              {latestRunLoading ? (
+                <div className="rounded-lg border border-[#e3e7df] bg-[#f7f8f5] p-4 text-center text-xs text-[#747f70] leading-relaxed">
+                  Loading the latest saved run...
+                </div>
+              ) : latestRunError ? (
+                <div role="alert" className="rounded-lg border border-[#f1cbc9] bg-[#fbeeed] p-3 text-xs text-[#a8423f] leading-relaxed">
+                  {latestRunError}
+                </div>
+              ) : !latestRun ? (
                 <div className="rounded-lg border border-[#e3e7df] bg-[#f7f8f5] p-4 text-center text-xs text-[#747f70] leading-relaxed">
                   No workflow executions recorded yet. Run this workflow to inspect live step output.
                 </div>

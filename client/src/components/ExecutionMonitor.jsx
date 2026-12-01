@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Check, XCircle, Minus, ChevronUp, ChevronDown, ArrowUpRight, Loader2 } from 'lucide-react'
+import { Check, XCircle, Minus, ChevronUp, ChevronDown, ArrowUpRight, Loader2, X } from 'lucide-react'
 
 function formatDuration(startedAt, finishedAt) {
   if (!startedAt) return '—'
@@ -20,14 +20,34 @@ function formatTime(timestamp) {
   }
 }
 
-export default function ExecutionMonitor({ latestRun = null, isRunning = false, defaultExpanded = false }) {
+export default function ExecutionMonitor({
+  latestRun = null,
+  latestRunLoading = false,
+  latestRunError = '',
+  isRunning = false,
+  defaultExpanded = false,
+}) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded)
+  const [isTraceOpen, setIsTraceOpen] = useState(false)
 
   useEffect(() => {
-    if (latestRun) {
+    if (latestRun || latestRunError) {
       setIsExpanded(true)
     }
-  }, [latestRun])
+  }, [latestRun, latestRunError])
+
+  useEffect(() => {
+    setIsTraceOpen(false)
+  }, [latestRun?.id])
+
+  useEffect(() => {
+    if (!isTraceOpen) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setIsTraceOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [isTraceOpen])
 
   const nodes = latestRun?.nodes || []
   const hasRun = Boolean(latestRun)
@@ -94,9 +114,11 @@ export default function ExecutionMonitor({ latestRun = null, isRunning = false, 
           <button 
             onClick={(e) => {
               e.stopPropagation()
-              alert("Full structured telemetry viewer")
+              setIsTraceOpen(true)
             }}
-            className="text-[11px] text-[#576558] hover:text-[#252e29] flex items-center gap-1 transition cursor-pointer font-medium"
+            disabled={!latestRun}
+            aria-label="View full execution trace"
+            className="text-[11px] text-[#576558] hover:text-[#252e29] flex items-center gap-1 transition cursor-pointer font-medium disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <span className="hidden sm:inline">Full Trace</span>
             <ArrowUpRight className="w-3 h-3" />
@@ -107,7 +129,15 @@ export default function ExecutionMonitor({ latestRun = null, isRunning = false, 
       {/* Collapsible Steps Table */}
       {isExpanded && (
         <div className="flex-1 overflow-y-auto border-t border-[#e3e7df]">
-          {!hasRun ? (
+          {!hasRun && latestRunLoading ? (
+            <div className="h-full flex items-center justify-center p-4 text-xs text-[#747f70]">
+              <span>Loading the latest saved run...</span>
+            </div>
+          ) : !hasRun && latestRunError ? (
+            <div role="alert" className="m-4 rounded border border-[#f1cbc9] bg-[#fbeeed] p-3 text-xs leading-relaxed text-[#a8423f]">
+              {latestRunError}
+            </div>
+          ) : !hasRun ? (
             <div className="h-full flex items-center justify-center p-4 text-xs text-[#747f70]">
               <span>No executions recorded yet. Click &quot;Run workflow&quot; to execute this workflow.</span>
             </div>
@@ -193,6 +223,43 @@ export default function ExecutionMonitor({ latestRun = null, isRunning = false, 
               )}
             </>
           )}
+        </div>
+      )}
+      {isTraceOpen && latestRun && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsTraceOpen(false)
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="execution-trace-title"
+            className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[#d8e0d0] bg-[#fdfffc] shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
+          >
+            <header className="flex items-center justify-between border-b border-[#e3e7df] px-5 py-4">
+              <div>
+                <h2 id="execution-trace-title" className="text-sm font-semibold text-[#252e29]">
+                  Full execution trace
+                </h2>
+                <p className="mt-1 text-xs text-[#576558]">
+                  {latestRun.workflowName} · {latestRun.status} · {latestRun.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsTraceOpen(false)}
+                aria-label="Close execution trace"
+                className="rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+            <pre className="overflow-auto p-5 font-mono text-[11px] leading-relaxed text-[#252e29] select-text whitespace-pre-wrap break-words">
+              {JSON.stringify(latestRun, null, 2)}
+            </pre>
+          </section>
         </div>
       )}
     </div>
