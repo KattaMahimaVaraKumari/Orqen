@@ -28,6 +28,7 @@ export default function WorkflowCanvas({
   onChangeActionBranch,
   onRemoveStep,
 }) {
+  const [zoomLevel, setZoomLevel] = useState(1)
   const [dragPosition, setDragPosition] = useState(null)
   const [showActionPicker, setShowActionPicker] = useState(false)
   const [openActionMenuId, setOpenActionMenuId] = useState(null)
@@ -184,8 +185,8 @@ export default function WorkflowCanvas({
   const handlePointerMove = (event) => {
     const drag = dragRef.current
     if (!drag || drag.pointerId !== event.pointerId) return
-    const deltaX = event.clientX - drag.startX
-    const deltaY = event.clientY - drag.startY
+    const deltaX = (event.clientX - drag.startX) / zoomLevel
+    const deltaY = (event.clientY - drag.startY) / zoomLevel
     if (!drag.moved && Math.abs(deltaX) + Math.abs(deltaY) < 4) return
     drag.moved = true
     setDragPosition({
@@ -201,8 +202,8 @@ export default function WorkflowCanvas({
     dragRef.current = null
     if (drag.moved) {
       const position = {
-        x: drag.originX + event.clientX - drag.startX,
-        y: drag.originY + event.clientY - drag.startY,
+        x: drag.originX + (event.clientX - drag.startX) / zoomLevel,
+        y: drag.originY + (event.clientY - drag.startY) / zoomLevel,
       }
       onGraphChange?.({
         ...graph,
@@ -350,6 +351,14 @@ export default function WorkflowCanvas({
         </div>
       )}
 
+      <div
+        className="relative"
+        style={{
+          width: `${connectorWidth}px`,
+          height: `${connectorHeight}px`,
+          zoom: zoomLevel,
+        }}
+      >
       {/* Primary SVG Connectors Layer */}
       <svg
         className="absolute left-0 top-0 pointer-events-none z-0"
@@ -701,6 +710,7 @@ export default function WorkflowCanvas({
           </div>
         )
       })}
+      </div>
 
       {/* Floating Canvas Controls (bottom left) */}
       <div className="absolute bottom-6 left-7 z-20 flex items-center gap-1.5 p-1 rounded-lg bg-[#fdfffc] border border-[#e3e7df] shadow-[0_2px_8px_rgba(0,0,0,0.04)] text-[#747f70]">
@@ -708,11 +718,27 @@ export default function WorkflowCanvas({
           <MousePointer className="w-4 h-4" />
         </button>
         <div className="w-px h-4 bg-[#e3e7df]" />
-        <button className="p-1.5 rounded hover:bg-[#f1f4ee] hover:text-[#252e29] cursor-pointer">
+        <button
+          type="button"
+          aria-label="Zoom out"
+          title="Zoom out"
+          onClick={() => setZoomLevel((current) => Math.max(0.5, Math.round((current - 0.1) * 10) / 10))}
+          disabled={zoomLevel <= 0.5}
+          className="p-1.5 rounded hover:bg-[#f1f4ee] hover:text-[#252e29] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+        >
           <Minus className="w-4 h-4" />
         </button>
-        <span className="text-[11px] font-mono px-1">100%</span>
-        <button className="p-1.5 rounded hover:bg-[#f1f4ee] hover:text-[#252e29] cursor-pointer">
+        <span aria-live="polite" className="text-[11px] font-mono px-1">
+          {Math.round(zoomLevel * 100)}%
+        </span>
+        <button
+          type="button"
+          aria-label="Zoom in"
+          title="Zoom in"
+          onClick={() => setZoomLevel((current) => Math.min(2, Math.round((current + 0.1) * 10) / 10))}
+          disabled={zoomLevel >= 2}
+          className="p-1.5 rounded hover:bg-[#f1f4ee] hover:text-[#252e29] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+        >
           <Plus className="w-4 h-4" />
         </button>
         <div className="w-px h-4 bg-[#e3e7df]" />
