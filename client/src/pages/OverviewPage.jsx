@@ -1,39 +1,105 @@
 import React from 'react'
-import { Plus, CheckCircle2, XCircle, Play, ArrowRight, Sparkles } from 'lucide-react'
+import { Plus, CheckCircle2, XCircle, ArrowRight, Sparkles, Clock3, Loader2 } from 'lucide-react'
 
-export default function OverviewPage({ workflows = [], loading = false, error = '', onOpenStudio, onCreateWorkflow, onNavigate }) {
-  const stats = [
-    { label: 'Active Workflows', value: '12', meta: '3 in production runtime', change: '+2 this week' },
-    { label: 'Total Runs (30d)', value: '1,284', meta: '98.7% success reliability', change: '+18.4%' },
-    { label: 'Avg Execution Latency', value: '412 ms', meta: 'Deterministic engine', change: '-45 ms' },
-    { label: 'Active Integrations', value: '8', meta: 'GitHub, Slack, Linear, AWS...', change: 'All healthy' },
-  ]
+function formatTimestamp(timestamp) {
+  if (!timestamp) return '—'
+  const date = new Date(timestamp)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+}
 
-  const recentPipelines = [...workflows]
+function formatDuration(milliseconds) {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return '—'
+  if (milliseconds < 1000) return `${Math.round(milliseconds)} ms`
+  return `${(milliseconds / 1000).toFixed(2)} s`
+}
+
+function getStatusPresentation(status) {
+  if (status === 'succeeded') {
+    return { label: 'Succeeded', className: 'text-[#365a43]', Icon: CheckCircle2 }
+  }
+  if (status === 'failed') {
+    return { label: 'Failed', className: 'text-[#a8423f]', Icon: XCircle }
+  }
+  if (status === 'interrupted') {
+    return { label: 'Interrupted', className: 'text-[#a8423f]', Icon: XCircle }
+  }
+  if (status === 'running') {
+    return { label: 'Running', className: 'text-[#c28828]', Icon: Loader2 }
+  }
+  return { label: 'No runs yet', className: 'text-[#747f70]', Icon: null }
+}
+
+export default function OverviewPage({
+  workflows = [],
+  dashboard,
+  loading = false,
+  error = '',
+  onOpenStudio,
+  onCreateWorkflow,
+  onNavigate,
+}) {
+  const recentWorkflows = [...workflows]
     .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
     .slice(0, 4)
+  const runCounts = dashboard?.runCounts
+  const completedRuns = (runCounts?.succeeded || 0) + (runCounts?.failed || 0)
+  const successRate = completedRuns > 0
+    ? Math.round(((runCounts.succeeded / completedRuns) * 100) * 10) / 10
+    : 0
+  const metrics = [
+    {
+      label: 'Active Workflows',
+      value: dashboard?.activeWorkflowCount,
+      meta: 'Unarchived workflows',
+    },
+    {
+      label: 'Total Runs',
+      value: dashboard?.totalRuns,
+      meta: 'All persisted runs',
+    },
+    {
+      label: 'Success Rate',
+      value: `${successRate}%`,
+      meta: `${completedRuns} completed runs`,
+    },
+    {
+      label: 'Avg Completed Duration',
+      value: formatDuration(dashboard?.averageDurationMs),
+      meta: dashboard?.averageDurationMs == null
+        ? 'No completed runs with valid timestamps'
+        : 'Succeeded and failed runs',
+    },
+  ]
+  const statusCounts = [
+    { status: 'succeeded', value: runCounts?.succeeded },
+    { status: 'failed', value: runCounts?.failed },
+    { status: 'interrupted', value: runCounts?.interrupted },
+    { status: 'running', value: runCounts?.running },
+  ]
+  const recentRuns = Array.isArray(dashboard?.recentRuns) ? dashboard.recentRuns : []
+  const dashboardUnavailable = !dashboard && !loading && !error
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
-      {/* Top Header */}
       <header className="h-20 px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0">
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#252e29]">
             Workspace Overview
           </h1>
           <p className="text-xs text-[#576558] mt-0.5 font-medium">
-            Acme Engineering developer automations and runtime health
+            Persisted workflow and execution activity
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          <button 
+          <button
             onClick={() => onNavigate('runs')}
             className="px-3.5 py-2 rounded-[7px] bg-[#fdfffc] hover:bg-[#f1f4ee] text-[#252e29] border border-[#e3e7df] text-xs font-medium transition cursor-pointer"
           >
-            Live Logs
+            Execution History
           </button>
-          <button 
+          <button
             onClick={onCreateWorkflow}
             className="px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2"
           >
@@ -43,33 +109,62 @@ export default function OverviewPage({ workflows = [], loading = false, error = 
         </div>
       </header>
 
-      {/* Main Content Body */}
       <div className="p-8 space-y-6 max-w-6xl w-full">
-        
-        {/* Metric Cards Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {stats.map((s, idx) => (
-            <div 
-              key={idx}
-              className="p-5 rounded-[10px] bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)]"
-            >
-              <div className="text-[11px] font-semibold tracking-wide text-[#747f70] uppercase">
-                {s.label}
-              </div>
-              <div className="text-[26px] font-bold text-[#252e29] tracking-tight my-1.5 font-sans">
-                {s.value}
-              </div>
-              <div className="flex items-center justify-between text-xs text-[#576558]">
-                <span>{s.meta}</span>
-                <span className="font-mono text-[10px] text-[#365a43] bg-[#eef2ea] px-1.5 py-0.2 rounded font-medium">
-                  {s.change}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+        {error && (
+          <div role="alert" className="rounded-lg border border-[#e3d5d2] bg-[#f8eeec] px-4 py-3 text-xs text-[#a8423f]">
+            Dashboard data could not be loaded: {error}
+          </div>
+        )}
 
-        {/* Intent Quick Formulation Capsule */}
+        {dashboardUnavailable && (
+          <div role="alert" className="rounded-lg border border-[#e3d5d2] bg-[#f8eeec] px-4 py-3 text-xs text-[#a8423f]">
+            Dashboard metrics are unavailable because the server returned no summary data.
+          </div>
+        )}
+
+        <section aria-label="Workflow and run metrics">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {metrics.map((metric) => (
+              <div
+                key={metric.label}
+                className="p-5 rounded-[10px] bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)]"
+              >
+                <div className="text-[11px] font-semibold tracking-wide text-[#747f70] uppercase">
+                  {metric.label}
+                </div>
+                <div className="text-[26px] font-bold text-[#252e29] tracking-tight my-1.5 font-sans">
+                  {loading ? '…' : error || dashboardUnavailable ? '—' : metric.value ?? '—'}
+                </div>
+                <div className="text-xs text-[#576558]">
+                  {loading ? 'Loading persisted data…' : error ? 'Unavailable' : metric.meta}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-4 rounded-[10px] bg-[#fdfffc] border border-[#d8e0d0] px-5 py-4 shadow-[0_2px_8px_rgba(30,46,26,0.03)]">
+            <h2 className="text-[11px] font-semibold tracking-wide text-[#747f70] uppercase">
+              Run status counts
+            </h2>
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {statusCounts.map(({ status, value }) => {
+                const presentation = getStatusPresentation(status)
+                return (
+                  <div key={status} className="flex items-center justify-between rounded-lg bg-[#f7f8f5] px-3 py-2">
+                    <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${presentation.className}`}>
+                      {presentation.Icon && <presentation.Icon className={`h-3.5 w-3.5 ${status === 'running' ? 'animate-spin' : ''}`} />}
+                      {presentation.label}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-[#252e29]">
+                      {loading ? '—' : error || dashboardUnavailable ? '—' : value ?? 0}
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+
         <div className="p-5 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_10px_rgba(30,46,26,0.04)] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
             <div className="w-9 h-9 rounded-lg bg-[#eef2ea] text-[#365a43] flex items-center justify-center shrink-0 border border-[#d8e0d0]">
@@ -77,13 +172,13 @@ export default function OverviewPage({ workflows = [], loading = false, error = 
             </div>
             <div>
               <div className="text-xs font-bold tracking-wider text-[#747f70] uppercase">
-                INTENT STUDIO
+                Workflow Studio
               </div>
               <h2 className="text-sm font-semibold text-[#252e29] mt-0.5">
-                Convert developer intent into verifiable DAG pipelines
+                Create and inspect executable workflow graphs
               </h2>
               <p className="text-xs text-[#576558] mt-0.5 leading-relaxed">
-                Describe triggers, rules, and actions in plain English. Orqen compiles them into interactive canvas graphs.
+                Configure supported triggers, conditions, and deterministic mock actions.
               </p>
             </div>
           </div>
@@ -97,18 +192,17 @@ export default function OverviewPage({ workflows = [], loading = false, error = 
           </button>
         </div>
 
-        {/* Active Workflows Section */}
-        <div className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
+        <section className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
           <div className="px-6 py-4 border-b border-[#e3e7df] flex items-center justify-between">
             <div>
               <h2 className="text-sm font-semibold text-[#252e29]">Recent Workflows</h2>
-              <p className="text-xs text-[#747f70]">Pipelines configured in this workspace</p>
+              <p className="text-xs text-[#747f70]">Most recently updated active workflows</p>
             </div>
-            <button 
+            <button
               onClick={() => onNavigate('workflows')}
               className="text-xs text-[#365a43] hover:underline font-medium flex items-center gap-1 cursor-pointer"
             >
-              <span>View all 12 workflows</span>
+              <span>View all {loading ? '…' : dashboard?.activeWorkflowCount ?? '—'} workflows</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -118,51 +212,105 @@ export default function OverviewPage({ workflows = [], loading = false, error = 
               <div className="px-6 py-4 text-xs text-[#747f70]">Loading workflows...</div>
             ) : error ? (
               <div className="px-6 py-4 text-xs text-[#a8423f]" role="alert">{error}</div>
-            ) : recentPipelines.length === 0 ? (
-              <div className="px-6 py-4 text-xs text-[#747f70]">No workflows found.</div>
-            ) : recentPipelines.map((wf) => (
-              <div 
-                key={wf.id}
-                onClick={() => onOpenStudio(wf)}
-                className="px-6 py-3.5 hover:bg-[#f7f8f5] transition flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-0.5">
-                    <span className="text-sm font-medium text-[#252e29] truncate">{wf.name}</span>
-                    <span className={`text-[10px] font-medium px-2 py-0.2 rounded-full border ${
-                      wf.status === 'Active' 
-                        ? 'bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]' 
-                        : 'bg-[#f7f8f5] text-[#747f70] border-[#e3e7df]'
-                    }`}>
-                      {wf.status}
+            ) : recentWorkflows.length === 0 ? (
+              <div className="px-6 py-4 text-xs text-[#747f70]">No active workflows yet.</div>
+            ) : recentWorkflows.map((workflow) => {
+              const status = getStatusPresentation(workflow.lastRunState)
+              return (
+                <button
+                  type="button"
+                  key={workflow.id}
+                  onClick={() => onOpenStudio(workflow)}
+                  className="w-full px-6 py-3.5 hover:bg-[#f7f8f5] transition flex items-center justify-between text-left"
+                >
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-center gap-2 mb-0.5">
+                      <span className="text-sm font-medium text-[#252e29] truncate">{workflow.name}</span>
+                      <span className={`text-[10px] font-medium px-2 py-0.2 rounded-full border ${
+                        workflow.status === 'Active'
+                          ? 'bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]'
+                          : 'bg-[#f7f8f5] text-[#747f70] border-[#e3e7df]'
+                      }`}>
+                        {workflow.status}
+                      </span>
                     </span>
-                  </div>
-                  <div className="flex items-center gap-3 text-xs text-[#576558] font-mono">
-                    <span>{wf.trigger}</span>
-                    <span>•</span>
-                    <span>{wf.steps} steps</span>
-                  </div>
-                </div>
+                    <span className="flex items-center gap-3 text-xs text-[#576558] font-mono">
+                      <span>{workflow.trigger}</span>
+                      <span aria-hidden="true">•</span>
+                      <span>{workflow.steps} nodes</span>
+                    </span>
+                  </span>
 
-                <div className="flex items-center gap-4">
-                  <div className="text-right text-xs">
-                    <span className={`font-mono flex items-center gap-1 ${
-                      (wf.lastRunState || wf.state) === 'success' ? 'text-[#365a43]' : 'text-[#a8423f]'
-                    }`}>
-                      {(wf.lastRunState || wf.state) === 'success' ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-                      {wf.lastRunState || wf.state}
+                  <span className="ml-4 flex items-center gap-4">
+                    <span className="text-right text-xs">
+                      <span className={`font-mono flex items-center justify-end gap-1 ${status.className}`}>
+                        {status.Icon && <status.Icon className="w-3.5 h-3.5" />}
+                        {status.label}
+                      </span>
+                      <span className="text-[10px] text-[#747f70] font-mono">
+                        {formatTimestamp(workflow.lastRun === 'Never' ? null : workflow.lastRun)}
+                      </span>
                     </span>
-                    <span className="text-[10px] text-[#747f70] font-mono">{wf.lastRun}</span>
-                  </div>
-                  <button className="p-2 rounded hover:bg-[#eaece5] text-[#747f70] hover:text-[#252e29] transition">
-                    <Play className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
+                    <ArrowRight className="w-3.5 h-3.5 text-[#747f70]" />
+                  </span>
+                </button>
+              )
+            })}
           </div>
-        </div>
+        </section>
 
+        <section className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#e3e7df] flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-semibold text-[#252e29]">Recent Run Activity</h2>
+              <p className="text-xs text-[#747f70]">Latest persisted runs, including archived workflows</p>
+            </div>
+            <button
+              onClick={() => onNavigate('runs')}
+              className="text-xs text-[#365a43] hover:underline font-medium flex items-center gap-1 cursor-pointer"
+            >
+              View history
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="divide-y divide-[#e3e7df]">
+            {loading ? (
+              <div className="px-6 py-4 text-xs text-[#747f70]">Loading run activity...</div>
+            ) : error ? (
+              <div className="px-6 py-4 text-xs text-[#a8423f]" role="alert">{error}</div>
+            ) : !dashboard ? (
+              <div className="px-6 py-4 text-xs text-[#747f70]">Run activity is unavailable.</div>
+            ) : recentRuns.length === 0 ? (
+              <div className="px-6 py-4 text-xs text-[#747f70]">No runs have been recorded yet.</div>
+            ) : recentRuns.map((run) => {
+              const status = getStatusPresentation(run.status)
+              return (
+                <div key={run.id} className="px-6 py-3.5 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-[#252e29]">
+                      {run.workflowName || 'Unnamed workflow'}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-mono text-[#747f70]">
+                      {run.nodeCount} {run.nodeCount === 1 ? 'node' : 'nodes'}
+                      {run.error ? ` · ${run.error}` : ''}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className={`inline-flex items-center gap-1 font-mono text-xs ${status.className}`}>
+                      {status.Icon && <status.Icon className={`h-3.5 w-3.5 ${run.status === 'running' ? 'animate-spin' : ''}`} />}
+                      {status.label}
+                    </p>
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-mono text-[#747f70]">
+                      <Clock3 className="h-3 w-3" />
+                      {formatTimestamp(run.startedAt)}
+                    </p>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </section>
       </div>
     </div>
   )

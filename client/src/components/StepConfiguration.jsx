@@ -87,7 +87,7 @@ export default function StepConfiguration({
 
   if (!step) {
     return (
-      <aside className="w-[320px] h-full shrink-0 bg-[#fdfffc] border-l border-[#e3e7df] p-6 text-center text-xs text-[#747f70]">
+      <aside className="absolute inset-x-0 bottom-0 z-30 h-[65%] w-full border-t border-[#e3e7df] bg-[#fdfffc] p-6 text-center text-xs text-[#747f70] md:static md:h-full md:w-[320px] md:shrink-0 md:border-l md:border-t-0">
         Select a step to configure its parameters.
       </aside>
     )
@@ -152,7 +152,7 @@ export default function StepConfiguration({
   const stepError = stepRunNode?.error
 
   return (
-    <aside className="w-[320px] h-full shrink-0 bg-[#fdfffc] border-l border-[#e3e7df] flex flex-col justify-between overflow-y-auto select-none">
+    <aside className="absolute inset-x-0 bottom-0 z-30 flex h-[65%] w-full flex-col justify-between overflow-y-auto border-t border-[#e3e7df] bg-[#fdfffc] select-none md:static md:h-full md:w-[320px] md:shrink-0 md:border-l md:border-t-0">
       <div>
         <div className="p-5 pb-3">
           <div className="flex items-center justify-between mb-1">

@@ -126,6 +126,7 @@ function getGraphStructureError(graph) {
 
 export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompleted }) {
   const workflowId = workflow?.id
+  const initialGraph = workflow?.isGeneratedDraft ? workflow.graph : null
   const [graph, setGraph] = useState(null)
   const [graphLoading, setGraphLoading] = useState(Boolean(workflowId))
   const [graphLoadError, setGraphLoadError] = useState('')
@@ -148,7 +149,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
   const mountedRef = useRef(true)
   const [activeTab, setActiveTab] = useState('editor')
   const [selectedStep, setSelectedStep] = useState(null)
-  const [showInspector, setShowInspector] = useState(true)
+  const [showInspector, setShowInspector] = useState(() => window.innerWidth >= 768)
   const [notification, setNotification] = useState(null)
   const [intentEditorOpen, setIntentEditorOpen] = useState(false)
   const [intentDraft, setIntentDraft] = useState('')
@@ -157,9 +158,17 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
   const [triggerInputEditorOpen, setTriggerInputEditorOpen] = useState(false)
   const [triggerInputDraft, setTriggerInputDraft] = useState('')
   const [triggerInputError, setTriggerInputError] = useState('')
+  const [savingDraft, setSavingDraft] = useState(false)
   const [latestRun, setLatestRun] = useState(null)
   const [latestRunLoading, setLatestRunLoading] = useState(Boolean(workflowId))
   const [latestRunError, setLatestRunError] = useState('')
+
+  useEffect(() => {
+    const viewport = window.matchMedia('(min-width: 768px)')
+    const handleViewportChange = (event) => setShowInspector(event.matches)
+    viewport.addEventListener('change', handleViewportChange)
+    return () => viewport.removeEventListener('change', handleViewportChange)
+  }, [])
 
   const updateGraphSaveStatus = (status) => {
     graphSaveStatusRef.current = status
@@ -201,8 +210,17 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
     if (!workflowId) {
       setGraphLoading(false)
-      setGraphLoadError('Save this workflow before editing its graph.')
-      setSelectedStep(null)
+      if (initialGraph) {
+        graphRef.current = initialGraph
+        setGraph(initialGraph)
+        setGraphLoadError('')
+        setSelectedStep(getInspectorStep(initialGraph))
+        graphVersionRef.current = 1
+        updateGraphSaveStatus('unsaved')
+      } else {
+        setGraphLoadError('Save this workflow before editing its graph.')
+        setSelectedStep(null)
+      }
       return () => {
         active = false
       }
@@ -233,7 +251,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
     return () => {
       active = false
     }
-  }, [workflowId])
+  }, [workflowId, initialGraph])
 
   useEffect(() => {
     let active = true
@@ -273,7 +291,6 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
   }, [workflowId])
 
   const handleGraphChange = async (nextGraph) => {
-    if (!workflowId) return
     const validationError = getGraphStructureError(nextGraph)
     if (validationError) {
       updateGraphSaveError(validationError)
@@ -287,6 +304,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
     updateGraphSaveError('')
     updateGraphSaveStatus('unsaved')
     const version = ++graphVersionRef.current
+
+    if (!workflowId) return
 
     const saveRequest = saveQueueRef.current.then(async () => {
         if (version <= savedGraphVersionRef.current) return
@@ -346,7 +365,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
   const handleNodeConfigChange = (nodeId, config) => {
     const currentGraph = graphRef.current
-    if (!currentGraph || !workflowId) return
+    if (!currentGraph) return
     const nextGraph = {
       ...currentGraph,
       nodes: currentGraph.nodes.map((node) => (
@@ -367,7 +386,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
   const handleChangeActionBranch = async (nodeId, branch) => {
     const currentGraph = graphRef.current
-    if (!currentGraph || !workflowId) return
+    if (!currentGraph) return
     if (!['match', 'otherwise'].includes(branch)) {
       showToast('Choose a valid condition branch.')
       return
@@ -409,7 +428,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
   const handleRemoveAction = async (nodeId) => {
     const currentGraph = graphRef.current
-    if (!currentGraph || !workflowId) return
+    if (!currentGraph) return
     const action = currentGraph.nodes.find((node) => node.id === nodeId)
     if (!action || action.type !== 'action') {
       showToast('Only action nodes can be removed in this stage.')
@@ -481,18 +500,16 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
   }
 
   const handleAddAction = async (actionType) => {
-    if (!graphRef.current || !workflowId) return
+    if (!graphRef.current) return
     const graph = graphRef.current
     if (graph.nodes.length >= 50) {
       showToast('This workflow has reached the 50-step limit.')
       return
     }
 
-    const condition = graph.nodes.find(
-      (node) => node.type === 'condition' && node.label === 'Production failure?'
-    )
+    const condition = graph.nodes.find((node) => node.type === 'condition')
     if (!condition) {
-      showToast('Could not add an action: Production failure? condition was not found.')
+      showToast('Add a condition step before adding a branched action.')
       return
     }
 
@@ -676,6 +693,10 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
       showToast('Workflow persistence is unavailable.')
       return
     }
+    if (workflow?.isGeneratedDraft) {
+      showToast('Save this generated workflow before publishing it.')
+      return
+    }
     try {
       await onPersistWorkflow({ status: 'Active' })
       showToast(`Published "${workflow?.title || 'Workflow'}" to active runtime!`)
@@ -693,13 +714,31 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
     setSavingIntent(true)
     try {
-      await onPersistWorkflow({ intentText: intentDraft })
+      await onPersistWorkflow({
+        intentText: intentDraft,
+        ...(workflow?.isGeneratedDraft ? { graph: graphRef.current } : {}),
+      })
       setIntentEditorOpen(false)
       showToast('Workflow intent updated successfully!')
     } catch (err) {
       showToast(`Could not save intent: ${err.message}`)
     } finally {
       setSavingIntent(false)
+    }
+  }
+
+  const handleSaveGeneratedDraft = async () => {
+    if (!onPersistWorkflow || !graphRef.current || savingDraft) return
+    setSavingDraft(true)
+    try {
+      await onPersistWorkflow({
+        intentText: workflow?.intentText || '',
+        graph: graphRef.current,
+      })
+    } catch (error) {
+      showToast(`Could not save workflow: ${error.message}`)
+    } finally {
+      setSavingDraft(false)
     }
   }
 
@@ -854,6 +893,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
         workflowTitle={workflow?.title || "Deployment guardian"}
         status={workflow?.status || "Draft"}
         isRunning={isRunning}
+        savingDraft={savingDraft}
+        onSaveDraft={workflow?.isGeneratedDraft ? handleSaveGeneratedDraft : undefined}
         saveState={invalidConfiguration ? 'unsaved' : graphSaveStatus}
         runDisabledReason={runDisabledReason}
         onRunWorkflow={handleRunWorkflow}

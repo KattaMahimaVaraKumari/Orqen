@@ -12,6 +12,7 @@ import {
   getWorkflow,
   createWorkflow,
   updateWorkflow,
+  generateWorkflowFromDescription,
   toStudioWorkflow,
   sortWorkflows,
 } from './services/workflowApi'
@@ -46,6 +47,7 @@ export default function App() {
   const [selectedWorkflowId, setSelectedWorkflowId] = useState(getWorkflowIdFromUrl)
   const [draftWorkflow, setDraftWorkflow] = useState(EMPTY_STUDIO)
   const [workflows, setWorkflows] = useState([])
+  const [dashboardMetrics, setDashboardMetrics] = useState(null)
   const [workflowsLoading, setWorkflowsLoading] = useState(true)
   const [workflowsError, setWorkflowsError] = useState('')
   const [creating, setCreating] = useState(false)
@@ -63,6 +65,7 @@ export default function App() {
       if (requestVersion !== workflowRequestVersionRef.current) return
       const nextWorkflows = data.workflows || []
       setWorkflows(nextWorkflows)
+      setDashboardMetrics(data.dashboard || null)
       setWorkflowsError('')
       if (initial) {
         const requestedId = getWorkflowIdFromUrl()
@@ -80,6 +83,7 @@ export default function App() {
     } catch (err) {
       if (requestVersion === workflowRequestVersionRef.current) {
         setWorkflowsError(err.message || 'Could not load workflows')
+        setDashboardMetrics(null)
         const requestedId = initial ? getWorkflowIdFromUrl() : null
         if (requestedId) {
           setSelectedWorkflowId(null)
@@ -262,6 +266,27 @@ export default function App() {
     }
   }
 
+  const handleGenerateWorkflow = async (description) => {
+    const generated = await generateWorkflowFromDescription(description)
+    setSelectedWorkflowId(null)
+    setUnavailableWorkflow(null)
+    setDraftWorkflow({
+      draftId: crypto.randomUUID(),
+      isGeneratedDraft: true,
+      title: generated.name,
+      description: generated.description,
+      intentText: description.trim(),
+      trigger: generated.graph.nodes.find((node) => node.type === 'trigger')?.config.event || 'Manual',
+      status: 'Draft',
+      steps: generated.graph.nodes.length,
+      executions: 0,
+      lastRun: 'Never',
+      lastRunState: 'success',
+      graph: generated.graph,
+    })
+    navigateTo('studio', null)
+  }
+
   const handleCreateTemplateWorkflow = async (template) => {
     const data = await createWorkflow({
       name: template.title,
@@ -291,10 +316,11 @@ export default function App() {
       intentText: patch.intentText ?? base.intentText ?? '',
       trigger: base.trigger || 'Manual',
       status: patch.status ?? base.status ?? 'Draft',
-      steps: base.steps ?? 4,
+      steps: patch.graph?.nodes?.length ?? base.graph?.nodes?.length ?? base.steps ?? 4,
       executions: base.executions ?? 0,
       lastRun: base.lastRun || 'Never',
       lastRunState: base.lastRunState || 'success',
+      ...(patch.graph || base.graph ? { graph: patch.graph || base.graph } : {}),
     })
     rememberWorkflow(data.workflow)
     navigateTo('studio', data.workflow.id)
@@ -304,10 +330,12 @@ export default function App() {
   return (
     <div className="h-screen w-screen flex overflow-hidden bg-[#f7f8f5] font-sans antialiased">
       {/* 1. Left Workspace Navigation (Figma 216px standard) */}
-      <WorkspaceNavigation 
-        activeNav={currentPage}
-        onSelectNav={navigateTo}
-      />
+      <div className="hidden h-full md:flex">
+        <WorkspaceNavigation
+          activeNav={currentPage}
+          onSelectNav={navigateTo}
+        />
+      </div>
 
       {/* 2. Dynamic Router Viewport */}
       <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
@@ -351,7 +379,7 @@ export default function App() {
           </section>
         ) : currentPage === 'studio' && (
           <WorkflowStudio 
-            key={currentWorkflow?.id || currentWorkflow?.title || 'studio-draft'}
+            key={currentWorkflow?.id || currentWorkflow?.draftId || currentWorkflow?.title || 'studio-draft'}
             workflow={currentWorkflow}
             onPersistWorkflow={handlePersistWorkflow}
             onRunCompleted={() => refreshWorkflows()}
@@ -361,6 +389,7 @@ export default function App() {
         {currentPage === 'overview' && (
           <OverviewPage 
             workflows={workflows}
+            dashboard={dashboardMetrics}
             loading={workflowsLoading}
             error={workflowsError}
             onOpenStudio={handleOpenStudioWithWorkflow}
@@ -376,6 +405,7 @@ export default function App() {
             error={workflowsError}
             onOpenStudio={handleOpenStudioWithWorkflow}
             onCreateWorkflow={handleCreateWorkflow}
+            onGenerateWorkflow={handleGenerateWorkflow}
             onRunsChanged={() => refreshWorkflows()}
             onWorkflowRenamed={() => refreshWorkflows()}
             onWorkflowArchived={handleWorkflowArchived}

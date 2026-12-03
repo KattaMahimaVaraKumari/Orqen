@@ -134,8 +134,8 @@ export default function RunsPage({ onOpenStudio }) {
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
       {/* Header */}
-      <header className="h-20 px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0">
-        <div>
+      <header className="min-h-20 px-4 py-4 bg-[#fdfffc] border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-3 shrink-0 sm:px-8">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#252e29]">
               Execution History
@@ -152,7 +152,7 @@ export default function RunsPage({ onOpenStudio }) {
         <button 
           onClick={() => fetchRuns(true)}
           disabled={loading || refreshing}
-          className="px-3.5 py-2 rounded-[7px] bg-[#fdfffc] hover:bg-[#f1f4ee] text-[#252e29] border border-[#e3e7df] text-xs font-medium transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
+          className="shrink-0 px-3.5 py-2 rounded-[7px] bg-[#fdfffc] hover:bg-[#f1f4ee] text-[#252e29] border border-[#e3e7df] text-xs font-medium transition cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
         >
           <RefreshCw className={`w-3.5 h-3.5 text-[#747f70] ${refreshing ? 'animate-spin' : ''}`} />
           <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>

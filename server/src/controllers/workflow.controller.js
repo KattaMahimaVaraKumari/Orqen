@@ -18,7 +18,7 @@ function toWorkflowResponse(doc, runSummary) {
     intentText: doc.intentText || '',
     trigger: doc.trigger || 'Manual',
     status: doc.status,
-    steps: doc.steps,
+    steps: Array.isArray(doc.graph?.nodes) ? doc.graph.nodes.length : 0,
     executions: runSummary ? runSummary.executions : doc.executions,
     lastRun: runSummary
       ? runSummary.latestRunAt?.toISOString() || 'Never'
@@ -133,24 +133,89 @@ export async function listWorkflows(req, res, next) {
   try {
     if (!ensureDatabase(res, next)) return;
     const workflows = await Workflow.find({ archivedAt: null }).sort({ updatedAt: -1, _id: 1 });
-    const runSummaries = workflows.length > 0
-      ? await Run.aggregate([
-          { $match: { workflow: { $in: workflows.map((workflow) => workflow._id) } } },
-          { $sort: { startedAt: -1, createdAt: -1 } },
-          {
-            $group: {
-              _id: '$workflow',
-              executions: { $sum: 1 },
-              lastRunState: { $first: '$status' },
-              latestRunAt: { $first: '$startedAt' },
+    const [runAggregation] = await Run.aggregate([
+      {
+        $facet: {
+          workflowSummaries: [
+            { $match: { workflow: { $in: workflows.map((workflow) => workflow._id) } } },
+            { $sort: { startedAt: -1, createdAt: -1 } },
+            {
+              $group: {
+                _id: '$workflow',
+                executions: { $sum: 1 },
+                lastRunState: { $first: '$status' },
+                latestRunAt: { $first: '$startedAt' },
+              },
             },
-          },
-        ])
-      : [];
+          ],
+          totalRuns: [{ $count: 'count' }],
+          statusCounts: [
+            { $group: { _id: '$status', count: { $sum: 1 } } },
+          ],
+          averageDuration: [
+            {
+              $match: {
+                status: { $in: ['succeeded', 'failed'] },
+                $expr: {
+                  $and: [
+                    { $eq: [{ $type: '$startedAt' }, 'date'] },
+                    { $eq: [{ $type: '$finishedAt' }, 'date'] },
+                    { $gte: ['$finishedAt', '$startedAt'] },
+                  ],
+                },
+              },
+            },
+            {
+              $group: {
+                _id: null,
+                milliseconds: {
+                  $avg: { $subtract: ['$finishedAt', '$startedAt'] },
+                },
+              },
+            },
+          ],
+          recentRuns: [
+            { $sort: { startedAt: -1, createdAt: -1, _id: -1 } },
+            { $limit: 5 },
+            {
+              $project: {
+                _id: 0,
+                id: { $toString: '$_id' },
+                workflowId: { $toString: '$workflow' },
+                workflowName: 1,
+                status: 1,
+                startedAt: 1,
+                finishedAt: { $ifNull: ['$finishedAt', null] },
+                error: { $ifNull: ['$error', null] },
+                nodeCount: {
+                  $cond: [
+                    { $isArray: '$nodes' },
+                    { $size: '$nodes' },
+                    0,
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      },
+    ]);
     const summariesByWorkflowId = new Map(
-      runSummaries.map((summary) => [summary._id.toString(), summary])
+      runAggregation.workflowSummaries.map((summary) => [summary._id.toString(), summary])
     );
     const emptyRunSummary = { executions: 0, latestRunAt: null, lastRunState: null };
+    const runStatusCounts = {
+      succeeded: 0,
+      failed: 0,
+      interrupted: 0,
+      running: 0,
+    };
+    for (const { _id: status, count } of runAggregation.statusCounts) {
+      if (Object.hasOwn(runStatusCounts, status)) {
+        runStatusCounts[status] = count;
+      }
+    }
+
     res.status(200).json({
       success: true,
       workflows: workflows.map((workflow) => (
@@ -159,6 +224,13 @@ export async function listWorkflows(req, res, next) {
           summariesByWorkflowId.get(workflow._id.toString()) || emptyRunSummary
         )
       )),
+      dashboard: {
+        activeWorkflowCount: workflows.length,
+        totalRuns: runAggregation.totalRuns[0]?.count || 0,
+        runCounts: runStatusCounts,
+        averageDurationMs: runAggregation.averageDuration[0]?.milliseconds ?? null,
+        recentRuns: runAggregation.recentRuns,
+      },
     });
   } catch (err) {
     next(err);

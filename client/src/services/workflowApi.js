@@ -38,6 +38,24 @@ export function createWorkflow(payload) {
   })
 }
 
+export async function generateWorkflowFromDescription(description) {
+  const data = await request('/api/workflows/generate', {
+    method: 'POST',
+    body: JSON.stringify({ description }),
+  })
+  const workflow = data.workflow
+  if (!workflow
+    || typeof workflow.name !== 'string'
+    || typeof workflow.description !== 'string'
+    || !workflow.graph
+    || !Array.isArray(workflow.graph.nodes)
+    || workflow.graph.nodes.length === 0
+    || !Array.isArray(workflow.graph.edges)) {
+    throw new Error('The server returned an invalid generated workflow. Please try again.')
+  }
+  return workflow
+}
+
 export function updateWorkflow(id, payload) {
   return request(`/api/workflows/${encodeURIComponent(id)}`, {
     method: 'PUT',

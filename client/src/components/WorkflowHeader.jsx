@@ -7,6 +7,8 @@ export default function WorkflowHeader({
   isRunning = false,
   saveState = 'saved',
   runDisabledReason = '',
+  savingDraft = false,
+  onSaveDraft,
   onRunWorkflow,
   onShare
 }) {
@@ -19,12 +21,12 @@ export default function WorkflowHeader({
   const SaveStateIcon = saveStatePresentation.Icon
 
   return (
-    <div className="h-16 px-6 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0 select-none">
-      <div className="flex items-center gap-4">
+    <div className="min-h-16 h-auto px-4 py-3 bg-[#fdfffc] border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-3 shrink-0 select-none sm:px-6">
+      <div className="min-w-0 flex-1">
         {/* Title and Badge */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <span className="text-xs text-[#747f70] hidden sm:inline">Workflows /</span>
-          <h1 className="text-lg font-semibold tracking-[-0.03em] text-[#252e29] leading-tight">
+          <h1 className="min-w-0 truncate text-lg font-semibold tracking-[-0.03em] text-[#252e29] leading-tight">
             {workflowTitle}
           </h1>
           <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#f1f4ee] text-[#576558] border border-[#d8e0d0]">
@@ -34,7 +36,7 @@ export default function WorkflowHeader({
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex w-full flex-wrap items-center justify-end gap-2.5 sm:w-auto">
         {/* Autosave Status */}
         <div role="status" aria-live="polite" className="hidden md:flex items-center gap-1.5 text-xs text-[#747f70] mr-1">
           <SaveStateIcon className={`w-3.5 h-3.5 ${saveStatePresentation.className}`} />
@@ -57,6 +59,17 @@ export default function WorkflowHeader({
         >
           <span>Share</span>
         </button>
+
+        {onSaveDraft && (
+          <button
+            type="button"
+            onClick={onSaveDraft}
+            disabled={savingDraft}
+            className="px-3 py-1.5 rounded-[7px] bg-[#fdfffc] hover:bg-[#f1f4ee] text-[#252e29] border border-[#e3e7df] text-xs font-medium transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {savingDraft ? 'Saving...' : 'Save workflow'}
+          </button>
+        )}
 
         {/* Primary Run Workflow Button (Figma Forest Green #365a43) */}
         <button 

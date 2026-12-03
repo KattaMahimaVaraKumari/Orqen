@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2, Pencil, X, Archive } from 'lucide-react'
+import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2, Pencil, X, Archive, Sparkles } from 'lucide-react'
 import { archiveWorkflow, runWorkflow, updateWorkflow } from '../services/workflowApi'
 
 function formatLastRun(timestamp) {
@@ -15,6 +15,7 @@ export default function WorkflowsPage({
   error = '',
   onOpenStudio,
   onCreateWorkflow,
+  onGenerateWorkflow,
   onRunsChanged,
   onWorkflowRenamed,
   onWorkflowArchived,
@@ -30,6 +31,10 @@ export default function WorkflowsPage({
   const [workflowToArchive, setWorkflowToArchive] = useState(null)
   const [archiveError, setArchiveError] = useState('')
   const [archiving, setArchiving] = useState(false)
+  const [generateDialogOpen, setGenerateDialogOpen] = useState(false)
+  const [generationPrompt, setGenerationPrompt] = useState('')
+  const [generationError, setGenerationError] = useState('')
+  const [generating, setGenerating] = useState(false)
 
   const showToast = (msg, isError = false) => {
     setNotification({ message: msg, isError })
@@ -128,6 +133,27 @@ export default function WorkflowsPage({
     }
   }
 
+  const handleGenerateWorkflow = async (event) => {
+    event.preventDefault()
+    const description = generationPrompt.trim()
+    if (!description) {
+      setGenerationError('Describe what you want the workflow to do.')
+      return
+    }
+
+    setGenerating(true)
+    setGenerationError('')
+    try {
+      await onGenerateWorkflow(description)
+      setGenerateDialogOpen(false)
+      setGenerationPrompt('')
+    } catch (err) {
+      setGenerationError(err.message || 'Could not generate a workflow. Please try again.')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
   const filtered = workflows.filter(w => {
     if (filter !== 'all' && w.status.toLowerCase() !== filter) return false
     if (searchQuery && !w.name.toLowerCase().includes(searchQuery.toLowerCase())) return false
@@ -152,8 +178,8 @@ export default function WorkflowsPage({
       )}
 
       {/* Page Header */}
-      <header className="h-20 px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0">
-        <div>
+      <header className="min-h-20 px-4 py-4 bg-[#fdfffc] border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-3 shrink-0 sm:px-8">
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#252e29]">
               Workflows
@@ -167,13 +193,27 @@ export default function WorkflowsPage({
           </p>
         </div>
 
-        <button 
-          onClick={onCreateWorkflow}
-          className="px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Create Workflow</span>
-        </button>
+        <div className="flex w-full shrink-0 justify-end gap-2 sm:w-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setGenerationError('')
+              setGenerateDialogOpen(true)
+            }}
+            className="px-3 py-2 rounded-[7px] bg-[#eef2ea] hover:bg-[#e2e9dd] text-[#365a43] border border-[#c9d2c2] text-xs font-medium transition cursor-pointer flex items-center gap-2"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Generate with AI</span>
+          </button>
+          <button
+            type="button"
+            onClick={onCreateWorkflow}
+            className="px-3 sm:px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create Workflow</span>
+          </button>
+        </div>
       </header>
 
       {/* Filter and Search Bar */}
@@ -466,6 +506,100 @@ export default function WorkflowsPage({
               </button>
             </div>
           </section>
+        </div>
+      )}
+      {generateDialogOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !generating) {
+              setGenerateDialogOpen(false)
+              setGenerationError('')
+            }
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="generate-workflow-title"
+            onSubmit={handleGenerateWorkflow}
+            className="w-full max-w-xl rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="generate-workflow-title" className="text-sm font-semibold text-[#252e29]">
+                  Generate a workflow with AI
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[#576558]">
+                  Describe the trigger, any decision rules, and the mock actions you want. The generated graph opens in Studio for review and is not saved or run automatically.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (generating) return
+                  setGenerateDialogOpen(false)
+                  setGenerationError('')
+                }}
+                disabled={generating}
+                aria-label="Close workflow generation"
+                className="rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label htmlFor="generate-workflow-description" className="mt-4 block text-xs font-medium text-[#576558]">
+              Workflow description
+            </label>
+            <textarea
+              autoFocus
+              id="generate-workflow-description"
+              value={generationPrompt}
+              onChange={(event) => {
+                setGenerationPrompt(event.target.value)
+                if (generationError) setGenerationError('')
+              }}
+              maxLength={2000}
+              rows={5}
+              disabled={generating}
+              placeholder="When a deployment fails on production, check whether it's urgent and notify the on-call channel."
+              aria-invalid={Boolean(generationError)}
+              aria-describedby={generationError ? 'generate-workflow-error' : undefined}
+              className="mt-2 w-full resize-y rounded-lg border border-[#d8e0d0] bg-white p-3 text-xs leading-relaxed text-[#252e29] placeholder-[#9ea89b] focus:border-[#365a43] focus:outline-none disabled:bg-[#f7f8f5]"
+            />
+            {generationError && (
+              <p id="generate-workflow-error" role="alert" className="mt-2 text-xs leading-relaxed text-[#a8423f]">
+                {generationError}
+              </p>
+            )}
+            {generating && (
+              <p role="status" className="mt-2 flex items-center gap-2 text-xs text-[#576558]">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                Generating and validating the workflow graph...
+              </p>
+            )}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setGenerateDialogOpen(false)
+                  setGenerationError('')
+                }}
+                disabled={generating}
+                className="rounded-[7px] border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee] disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={generating}
+                className="inline-flex items-center gap-2 rounded-[7px] bg-[#365a43] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#2b4935] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {generating && <Loader2 className="h-3 w-3 animate-spin" />}
+                {generating ? 'Generating...' : 'Generate workflow'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
