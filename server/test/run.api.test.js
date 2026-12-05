@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import mongoose from 'mongoose';
 
+process.env.DEMO_MODE = 'false';
 process.env.MONGO_URI = `mongodb://localhost:27017/orqen_run_api_test_${process.pid}`;
 
 const [{ default: app }, { default: Workflow }, { default: Run }] = await Promise.all([

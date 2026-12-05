@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { connectDB, startDatabaseReconnect } from './config/db.js';
 import { interruptStaleRuns, startStaleRunRecovery } from './services/executionEngine.js';
 import { ensureWorkflowGraphs, migrateUntouchedDefaultConditions, seedWorkflowsIfEmpty } from './services/seedWorkflows.js';
+import { initializeDemoLimits } from './services/demoLimits.js';
 
 const PORT = process.env.PORT || 5000;
 
@@ -12,6 +13,7 @@ async function initializeDatabase() {
     await seedWorkflowsIfEmpty();
     await ensureWorkflowGraphs();
     await migrateUntouchedDefaultConditions();
+    await initializeDemoLimits();
   } catch (err) {
     console.warn(`[Database] Workflow seed skipped: ${err.message}`);
   }

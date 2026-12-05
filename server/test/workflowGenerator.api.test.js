@@ -3,6 +3,7 @@ import test from 'node:test';
 import { once } from 'node:events';
 import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
 
+process.env.DEMO_MODE = 'false';
 process.env.SARVAM_API_KEY = 'test-sarvam-key';
 const [{ default: app }] = await Promise.all([import('../src/app.js')]);
 

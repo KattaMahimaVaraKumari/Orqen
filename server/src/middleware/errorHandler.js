@@ -2,7 +2,7 @@
  * 404 Not Found Middleware
  */
 export function notFound(req, res, next) {
-  const error = new Error(`Resource not found - ${req.originalUrl}`);
+  const error = new Error('Resource not found');
   res.status(404);
   next(error);
 }
@@ -11,14 +11,24 @@ export function notFound(req, res, next) {
  * Centralized Error Handler Middleware
  */
 export function errorHandler(err, req, res, next) {
-  // If status is still 200, default to 500
-  const statusCode = res.statusCode === 200 ? 500 : res.statusCode;
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+
+  const statusCode = Number.isInteger(err.statusCode)
+    ? err.statusCode
+    : Number.isInteger(err.status)
+      ? err.status
+      : res.statusCode === 200
+        ? 500
+        : res.statusCode;
+  const message = statusCode >= 500
+    ? 'An unexpected server error occurred.'
+    : err.message || 'Request failed.';
 
   res.status(statusCode).json({
     success: false,
-    message: err.message || 'Internal Server Error',
-    path: req.originalUrl,
-    method: req.method,
-    stack: process.env.NODE_ENV === 'production' ? null : err.stack,
+    message,
   });
 }

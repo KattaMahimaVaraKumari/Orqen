@@ -3,6 +3,7 @@ import test from 'node:test';
 import mongoose from 'mongoose';
 import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
 
+process.env.DEMO_MODE = 'false';
 process.env.MONGO_URI = `mongodb://localhost:27017/orqen_graph_test_${process.pid}`;
 
 const [{ default: app }, { default: Workflow }, { ensureWorkflowGraphs }] = await Promise.all([

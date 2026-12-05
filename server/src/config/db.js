@@ -1,4 +1,9 @@
 import mongoose from 'mongoose';
+import {
+  assertDemoDatabaseName,
+  DemoModeConfigurationError,
+  isDemoMode,
+} from './demoMode.js';
 
 export const DB_RECONNECT_INITIAL_DELAY_MS = 1000;
 export const DB_RECONNECT_MAX_DELAY_MS = 30000;
@@ -11,19 +16,40 @@ let reconnectLoop = null;
  * The server continues running even if MongoDB is temporarily unavailable.
  */
 export async function connectDB() {
-  if (mongoose.connection.readyState === 1) return true;
+  if (mongoose.connection.readyState === 1) {
+    assertDemoDatabaseName(mongoose.connection.name);
+    return true;
+  }
   if (connectionAttempt) return connectionAttempt;
 
   const uri = process.env.MONGO_URI || 'mongodb://localhost:27017/orqen';
+  if (isDemoMode() && !process.env.DEMO_DATABASE_NAME?.trim()) {
+    throw new DemoModeConfigurationError(
+      'DEMO_MODE requires DEMO_DATABASE_NAME to identify a dedicated demo database.'
+    );
+  }
 
   connectionAttempt = (async () => {
     try {
       const conn = await mongoose.connect(uri, {
         serverSelectionTimeoutMS: 2500, // Timeout fast if offline, don't hang server boot
       });
+      try {
+        assertDemoDatabaseName(conn.connection.name);
+      } catch (error) {
+        try {
+          await mongoose.disconnect();
+        } catch {
+          throw new DemoModeConfigurationError(
+            'Demo database validation failed; server startup was stopped.'
+          );
+        }
+        throw error;
+      }
       console.log(`[Database] MongoDB connected successfully: ${conn.connection.host}`);
       return true;
     } catch (err) {
+      if (err instanceof DemoModeConfigurationError) throw err;
       console.warn(`[Database] MongoDB connection warning: ${err.message}`);
       console.warn('[Database] Server is running in detached database mode. Will retry in the background.');
       return false;

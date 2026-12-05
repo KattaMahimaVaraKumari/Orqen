@@ -2,6 +2,7 @@ import Run from '../models/run.model.js';
 import Workflow from '../models/workflow.model.js';
 import { getDatabaseStatus } from '../config/db.js';
 import { DEFAULT_TRIGGER_PAYLOAD, executeSavedWorkflow } from '../services/executionEngine.js';
+import { reserveDemoResource } from '../services/demoLimits.js';
 
 function fail(res, next, statusCode, message) {
   res.status(statusCode);
@@ -89,6 +90,15 @@ export async function createWorkflowRun(req, res, next) {
         return fail(res, next, 400, 'triggerInput must be a valid JSON object');
       }
       triggerInput = req.body.triggerInput;
+    }
+
+    try {
+      await reserveDemoResource('runs');
+    } catch (quotaError) {
+      if (Number.isInteger(quotaError.statusCode)) {
+        return fail(res, next, quotaError.statusCode, quotaError.message);
+      }
+      throw quotaError;
     }
 
     const run = await executeSavedWorkflow(workflow, triggerInput);

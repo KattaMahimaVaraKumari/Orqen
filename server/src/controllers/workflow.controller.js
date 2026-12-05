@@ -6,6 +6,7 @@ import {
   GraphValidationError,
   validateWorkflowGraph,
 } from '../services/workflowGraph.js';
+import { reserveDemoResource } from '../services/demoLimits.js';
 
 const STATUSES = ['Active', 'Draft', 'Paused'];
 const RUN_STATES = ['success', 'failed'];
@@ -324,6 +325,15 @@ export async function createWorkflow(req, res, next) {
         }
         throw err;
       }
+    }
+
+    try {
+      await reserveDemoResource('workflows');
+    } catch (quotaError) {
+      if (Number.isInteger(quotaError.statusCode)) {
+        return fail(res, next, quotaError.statusCode, quotaError.message);
+      }
+      throw quotaError;
     }
 
     const workflow = await Workflow.create(updates);

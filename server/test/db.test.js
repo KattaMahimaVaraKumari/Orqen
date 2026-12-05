@@ -3,6 +3,8 @@ import test from 'node:test';
 import mongoose from 'mongoose';
 import { connectDB, startDatabaseReconnect } from '../src/config/db.js';
 
+process.env.DEMO_MODE = 'false';
+
 async function waitFor(predicate, timeoutMs = 1000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {

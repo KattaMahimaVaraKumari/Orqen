@@ -5,6 +5,7 @@ import healthRoutes from './routes/health.routes.js';
 import workflowRoutes from './routes/workflow.routes.js';
 import runRoutes from './routes/run.routes.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
+import { isDemoMode } from './config/demoMode.js';
 
 const app = express();
 
@@ -16,8 +17,8 @@ app.use(cors({
 }));
 
 // Body parsing middleware
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: isDemoMode() ? '64kb' : '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: isDemoMode() ? '64kb' : '100kb' }));
 
 // Primary API Routes
 app.use('/api/health', healthRoutes);
