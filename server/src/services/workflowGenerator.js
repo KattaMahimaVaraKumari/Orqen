@@ -40,7 +40,13 @@ function extractMessageContent(responseBody) {
 
 export async function generateWorkflowFromDescription(
   description,
-  { apiKey = process.env.SARVAM_API_KEY, fetchImpl = fetch, timeoutMs = 30000 } = {}
+  {
+    apiKey = process.env.SARVAM_API_KEY,
+    fetchImpl = fetch,
+    timeoutMs = 30000,
+    logger = console,
+    now = () => performance.now(),
+  } = {}
 ) {
   if (typeof description !== 'string' || !description.trim()) {
     throw new WorkflowGenerationError('Describe the workflow you want to create.', 400);
@@ -61,9 +67,11 @@ export async function generateWorkflowFromDescription(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
+  const startedAt = now();
+  let response;
   let responseBody;
   try {
-    const response = await fetchImpl(SARVAM_CHAT_COMPLETIONS_URL, {
+    response = await fetchImpl(SARVAM_CHAT_COMPLETIONS_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -90,14 +98,26 @@ export async function generateWorkflowFromDescription(
     try {
       responseBody = await response.json();
     } catch {
+      if (controller.signal.aborted) {
+        throw new WorkflowGenerationError('AI workflow generation took too long. Please try again.');
+      }
       throw new WorkflowGenerationError('Sarvam returned an invalid response. Please try again.');
     }
   } catch (error) {
+    const durationMs = Math.max(0, Math.round(now() - startedAt));
+    const status = Number.isInteger(response?.status) ? response.status : 'unavailable';
+    logger.error(`[Sarvam] Workflow generation request failed; status=${status} durationMs=${durationMs}`);
     if (error instanceof WorkflowGenerationError) throw error;
-    throw new WorkflowGenerationError('Sarvam could not be reached. Please try again.');
+    if (controller.signal.aborted) {
+      throw new WorkflowGenerationError('AI workflow generation took too long. Please try again.');
+    }
+    throw new WorkflowGenerationError('AI workflow generation is temporarily unavailable. Please try again.');
   } finally {
     clearTimeout(timeout);
   }
+  const durationMs = Math.max(0, Math.round(now() - startedAt));
+  const status = Number.isInteger(response.status) ? response.status : 'unavailable';
+  logger.info(`[Sarvam] Workflow generation request succeeded; status=${status} durationMs=${durationMs}`);
 
   let generated;
   try {

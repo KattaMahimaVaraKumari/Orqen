@@ -8,9 +8,14 @@ const [{ default: app }] = await Promise.all([import('../src/app.js')]);
 
 test('workflow generation endpoint validates requests and returns only validated mock output', async () => {
   const nativeFetch = globalThis.fetch;
+  const originalInfo = console.info;
+  const originalWarn = console.warn;
+  const originalError = console.error;
   const providerCalls = [];
+  const logs = [];
   let providerResponse = {
     ok: true,
+    status: 200,
     json: async () => ({
       choices: [{
         message: {
@@ -31,6 +36,9 @@ test('workflow generation endpoint validates requests and returns only validated
     }
     return nativeFetch(url, options);
   };
+  console.info = (message) => logs.push(message);
+  console.warn = (message) => logs.push(message);
+  console.error = (message) => logs.push(message);
 
   const server = app.listen(0);
   try {
@@ -64,8 +72,23 @@ test('workflow generation endpoint validates requests and returns only validated
     assert.equal(providerError.status, 502);
     assert.match(providerErrorBody.message, /Sarvam could not generate/);
     assert.equal(JSON.stringify(providerErrorBody).includes('test-sarvam-key'), false);
+    assert.deepEqual(logs.map((message) => message.replace(/durationMs=\d+/, 'durationMs=<n>')), [
+      '[AI Workflow Generation] Request started',
+      '[Sarvam] Workflow generation request succeeded; status=200 durationMs=<n>',
+      '[AI Workflow Generation] Request completed; status=200',
+      '[AI Workflow Generation] Request started',
+      '[AI Workflow Generation] Request failed; status=400',
+      '[AI Workflow Generation] Request started',
+      '[Sarvam] Workflow generation request failed; status=401 durationMs=<n>',
+      '[AI Workflow Generation] Request failed; status=502',
+    ]);
+    assert.equal(logs.join('\n').includes('test-sarvam-key'), false);
+    assert.equal(logs.join('\n').includes('Notify engineering when production'), false);
   } finally {
     globalThis.fetch = nativeFetch;
+    console.info = originalInfo;
+    console.warn = originalWarn;
+    console.error = originalError;
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
     });

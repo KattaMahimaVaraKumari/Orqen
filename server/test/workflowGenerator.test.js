@@ -9,6 +9,7 @@ import {
 function mockResponse(content, { ok = true } = {}) {
   return {
     ok,
+    status: ok ? 200 : 502,
     json: async () => ({
       choices: [{ message: { content: JSON.stringify(content) } }],
     }),
@@ -27,10 +28,17 @@ function readyResponse(graph = createDefaultWorkflowGraph()) {
 test('generates a validated graph using a mocked Sarvam completion', async () => {
   let requestUrl;
   let requestOptions;
+  let time = 0;
+  const logs = [];
   const workflow = await generateWorkflowFromDescription(
     'When production deployment fails, notify engineering and create an issue.',
     {
       apiKey: 'test-sarvam-key',
+      now: () => (time += 12),
+      logger: {
+        info: (message) => logs.push(message),
+        error: (message) => logs.push(message),
+      },
       fetchImpl: async (url, options) => {
         requestUrl = url;
         requestOptions = options;
@@ -48,6 +56,11 @@ test('generates a validated graph using a mocked Sarvam completion', async () =>
   assert.match(requestBody.messages[1].content, /production deployment fails/);
   assert.equal(workflow.graph.nodes.length, 4);
   assert.equal(workflow.graph.edges.length, 3);
+  assert.deepEqual(logs, [
+    '[Sarvam] Workflow generation request succeeded; status=200 durationMs=12',
+  ]);
+  assert.equal(logs.join('\n').includes('test-sarvam-key'), false);
+  assert.equal(logs.join('\n').includes('When production deployment fails'), false);
 });
 
 test('returns a clear clarification for unclear requests', async () => {
@@ -96,9 +109,16 @@ test('rejects missing configuration without making a provider request', async ()
 });
 
 test('does not expose provider errors or response bodies', async () => {
+  const logs = [];
+  let time = 0;
   await assert.rejects(
     generateWorkflowFromDescription('Notify the team when deployment fails.', {
       apiKey: 'test-sarvam-key',
+      now: () => (time += 8),
+      logger: {
+        info: (message) => logs.push(message),
+        error: (message) => logs.push(message),
+      },
       fetchImpl: async () => ({
         ok: false,
         status: 401,
@@ -109,6 +129,11 @@ test('does not expose provider errors or response bodies', async () => {
       && error.statusCode === 502
       && !error.message.includes('private provider detail')
   );
+  assert.deepEqual(logs, [
+    '[Sarvam] Workflow generation request failed; status=401 durationMs=8',
+  ]);
+  assert.equal(logs.join('\n').includes('test-sarvam-key'), false);
+  assert.equal(logs.join('\n').includes('Notify the team'), false);
 });
 
 test('reports provider timeouts without leaving a pending request', async () => {
@@ -122,6 +147,6 @@ test('reports provider timeouts without leaving a pending request', async () => 
     }),
     (error) => error instanceof WorkflowGenerationError
       && error.statusCode === 502
-      && error.message.includes('could not be reached')
+      && error.message.includes('took too long')
   );
 });
