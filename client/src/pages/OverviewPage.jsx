@@ -53,7 +53,7 @@ export default function OverviewPage({
     {
       label: 'Active Workflows',
       value: dashboard?.activeWorkflowCount,
-      meta: 'Unarchived workflows',
+      meta: 'Available to edit and run',
     },
     {
       label: 'Total Runs',
@@ -281,7 +281,7 @@ export default function OverviewPage({
           <div className="px-4 py-4 sm:px-6 border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-[#252e29]">Recent Run Activity</h2>
-              <p className="text-xs text-[#747f70]">Latest persisted runs, including archived workflows</p>
+              <p className="text-xs text-[#747f70]">Latest persisted runs, including deleted workflows</p>
             </div>
             <button
               onClick={() => onNavigate('runs')}

@@ -201,11 +201,11 @@ export default function App() {
       try {
         const workflow = await getWorkflow(wf.id)
         if (requestVersion !== studioOpenRequestVersionRef.current) return
-        if (workflow.isArchived || workflow.archivedAt) {
+        if (workflow.isDeleted || workflow.deletedAt) {
           setUnavailableWorkflow({
             id: wf.id,
             name: workflow.name || wf.name || wf.title || 'Workflow',
-            state: 'archived',
+            state: 'deleted',
           })
           return
         }
@@ -246,7 +246,7 @@ export default function App() {
     }
   }
 
-  const handleWorkflowArchived = async (workflow) => {
+  const handleWorkflowDeleted = async (workflow) => {
     setWorkflows((currentWorkflows) =>
       currentWorkflows.filter((item) => item.id !== workflow.id)
     )
@@ -436,14 +436,14 @@ export default function App() {
               <h1 className="mt-2 text-xl font-semibold tracking-[-0.03em] text-[#252e29]">
                 {unavailableWorkflow.state === 'loading'
                   ? 'Checking workflow...'
-                  : unavailableWorkflow.state === 'archived'
-                    ? 'This workflow has been archived'
+                  : unavailableWorkflow.state === 'deleted'
+                    ? 'This workflow has been deleted'
                     : 'This workflow is unavailable'}
               </h1>
               <p className="mt-2 text-sm leading-6 text-[#576558]">
                 {unavailableWorkflow.state === 'loading'
                   ? 'Loading the workflow status before opening Studio.'
-                  : unavailableWorkflow.state === 'archived'
+                  : unavailableWorkflow.state === 'deleted'
                     ? `"${unavailableWorkflow.name}" can no longer be edited or run. Its saved execution history is still available.`
                     : unavailableWorkflow.message || `"${unavailableWorkflow.name}" could not be opened.`}
               </p>
@@ -491,7 +491,6 @@ export default function App() {
         {currentPage === 'workflows' && (
           <WorkflowsPage 
             workflows={workflows}
-            demoMode={demoMode}
             loading={workflowsLoading}
             error={workflowsError}
             createError={createError}
@@ -501,7 +500,7 @@ export default function App() {
             onGenerateWorkflow={handleGenerateWorkflow}
             onRunsChanged={() => refreshWorkflows()}
             onWorkflowRenamed={() => refreshWorkflows()}
-            onWorkflowArchived={handleWorkflowArchived}
+            onWorkflowDeleted={handleWorkflowDeleted}
           />
         )}
 

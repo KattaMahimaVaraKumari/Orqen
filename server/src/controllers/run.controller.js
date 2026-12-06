@@ -76,8 +76,8 @@ export async function createWorkflowRun(req, res, next) {
     if (!workflow) {
       return fail(res, next, 404, 'Workflow not found');
     }
-    if (workflow.archivedAt) {
-      return fail(res, next, 410, 'Workflow is archived');
+    if (workflow.deletedAt || workflow.archivedAt) {
+      return fail(res, next, 410, 'Workflow has been deleted');
     }
 
     let triggerInput = DEFAULT_TRIGGER_PAYLOAD;

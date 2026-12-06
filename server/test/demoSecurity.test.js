@@ -121,7 +121,7 @@ test('public API errors do not expose internal messages, paths, or stacks', asyn
   }
 });
 
-test('demo API enforces quotas, write limits, run limits, and blocks archive', async () => {
+test('demo API enforces quotas and write/run limits', async () => {
   await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
   const { server, baseUrl: rootUrl } = await listen(app);
   const baseUrl = `${rootUrl}/api`;
@@ -165,14 +165,6 @@ test('demo API enforces quotas, write limits, run limits, and blocks archive', a
     assert.equal(demoList.response.status, 200);
     assert.equal(demoList.body.demoMode, true);
 
-    const archive = await request(baseUrl, `/workflows/${workflowId}`, {
-      method: 'DELETE',
-      headers: { 'x-demo-mode': 'false' },
-    });
-    assert.equal(archive.response.status, 403);
-    assert.match(archive.body.message, /disabled in the shared demo/i);
-    assert.equal((await Workflow.findById(workflowId)).archivedAt, null);
-
     const unsupportedAction = structuredClone(createDefaultWorkflowGraph());
     unsupportedAction.nodes[2].config.handler = 'real.slack.send';
     const rejectedGraph = await request(baseUrl, `/workflows/${workflowId}/graph`, {
@@ -201,7 +193,7 @@ test('demo API enforces quotas, write limits, run limits, and blocks archive', a
       { _id: 'public-demo' },
       { $set: { workflows: 0 } }
     );
-    for (let index = 0; index < 56; index += 1) {
+    for (let index = 0; index < 57; index += 1) {
       const update = await request(baseUrl, `/workflows/${workflowId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },

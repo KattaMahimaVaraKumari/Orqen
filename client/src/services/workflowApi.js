@@ -63,7 +63,7 @@ export function updateWorkflow(id, payload) {
   })
 }
 
-export function archiveWorkflow(id) {
+export function deleteWorkflow(id) {
   return request(`/api/workflows/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })

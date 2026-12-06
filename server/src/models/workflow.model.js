@@ -82,6 +82,11 @@ const workflowSchema = new mongoose.Schema(
       enum: ['success', 'failed'],
       default: 'success',
     },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
+    // Keep legacy archived records hidden as deleted without a data migration.
     archivedAt: {
       type: Date,
       default: null,

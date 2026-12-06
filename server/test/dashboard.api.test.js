@@ -59,22 +59,26 @@ test('workflow dashboard aggregates persisted workflow and run metrics', async (
       steps: 99,
       graph,
     });
-    const archivedWorkflow = await Workflow.create({
-      name: 'Dashboard archived workflow',
+    const deletedWorkflow = await Workflow.create({
+      name: 'Dashboard deleted workflow',
       graph,
     });
-    const archived = await request(baseUrl, `/workflows/${archivedWorkflow.id}`, {
+    const deleted = await request(baseUrl, `/workflows/${deletedWorkflow.id}`, {
       method: 'DELETE',
     });
-    assert.equal(archived.response.status, 200);
+    assert.equal(deleted.response.status, 200);
+    assert.equal(deleted.body.message, 'Workflow deleted');
+    assert.ok(deleted.body.workflow.isDeleted);
+    assert.equal(deleted.body.workflow.isArchived, undefined);
+    assert.ok((await Workflow.findById(deletedWorkflow.id)).deletedAt);
 
     await Promise.all([
       createRun(activeWorkflow, 'succeeded', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:01.000Z'),
       createRun(activeWorkflow, 'failed', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:03.000Z'),
-      createRun(archivedWorkflow, 'succeeded', '2026-01-03T00:00:00.000Z', '2026-01-03T00:00:05.000Z'),
-      createRun(archivedWorkflow, 'failed', '2026-01-04T00:00:00.000Z'),
-      createRun(archivedWorkflow, 'failed', '2026-01-05T00:00:03.000Z', '2026-01-05T00:00:02.000Z'),
-      createRun(archivedWorkflow, 'interrupted', '2026-01-06T00:00:00.000Z'),
+      createRun(deletedWorkflow, 'succeeded', '2026-01-03T00:00:00.000Z', '2026-01-03T00:00:05.000Z'),
+      createRun(deletedWorkflow, 'failed', '2026-01-04T00:00:00.000Z'),
+      createRun(deletedWorkflow, 'failed', '2026-01-05T00:00:03.000Z', '2026-01-05T00:00:02.000Z'),
+      createRun(deletedWorkflow, 'interrupted', '2026-01-06T00:00:00.000Z'),
       createRun(activeWorkflow, 'running', '2026-01-07T00:00:00.000Z'),
     ]);
 
@@ -94,9 +98,10 @@ test('workflow dashboard aggregates persisted workflow and run metrics', async (
       running: 1,
     });
     assert.equal(dashboard.averageDurationMs, 3000);
+    assert.equal(response.body.workflows.some((workflow) => workflow.id === deletedWorkflow.id), false);
     assert.equal(dashboard.recentRuns.length, 5);
     assert.ok(dashboard.recentRuns.some(
-      (run) => run.workflowName === archivedWorkflow.name
+      (run) => run.workflowName === deletedWorkflow.name
     ));
     assert.ok(dashboard.recentRuns.every((run, index, runs) => (
       index === 0 || new Date(runs[index - 1].startedAt) >= new Date(run.startedAt)

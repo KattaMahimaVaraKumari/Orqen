@@ -26,8 +26,8 @@ function toWorkflowResponse(doc, runSummary) {
       ? runSummary.latestRunAt?.toISOString() || 'Never'
       : doc.lastRun,
     lastRunState: runSummary ? runSummary.lastRunState : doc.lastRunState,
-    archivedAt: doc.archivedAt || null,
-    isArchived: Boolean(doc.archivedAt),
+    deletedAt: doc.deletedAt || doc.archivedAt || null,
+    isDeleted: Boolean(doc.deletedAt || doc.archivedAt),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -51,13 +51,13 @@ function isValidId(id) {
 }
 
 async function failIfWorkflowUnavailable(res, next, id) {
-  const workflow = await Workflow.findById(id).select('archivedAt');
+  const workflow = await Workflow.findById(id).select('deletedAt archivedAt');
   if (!workflow) {
     fail(res, next, 404, 'Workflow not found');
     return true;
   }
-  if (workflow.archivedAt) {
-    fail(res, next, 410, 'Workflow is archived');
+  if (workflow.deletedAt || workflow.archivedAt) {
+    fail(res, next, 410, 'Workflow has been deleted');
     return true;
   }
   return false;
@@ -134,7 +134,7 @@ function pickWorkflowFields(body, { requireName = false } = {}) {
 export async function listWorkflows(req, res, next) {
   try {
     if (!ensureDatabase(res, next)) return;
-    const workflows = await Workflow.find({ archivedAt: null }).sort({ updatedAt: -1, _id: 1 });
+    const workflows = await Workflow.find({ deletedAt: null, archivedAt: null }).sort({ updatedAt: -1, _id: 1 });
     const [runAggregation] = await Run.aggregate([
       {
         $facet: {
@@ -262,12 +262,12 @@ export async function getWorkflowGraph(req, res, next) {
     if (!isValidId(req.params.id)) {
       return fail(res, next, 400, 'Invalid workflow id');
     }
-    const workflow = await Workflow.findById(req.params.id).select('graph archivedAt');
+    const workflow = await Workflow.findById(req.params.id).select('graph deletedAt archivedAt');
     if (!workflow) {
       return fail(res, next, 404, 'Workflow not found');
     }
-    if (workflow.archivedAt) {
-      return fail(res, next, 410, 'Workflow is archived');
+    if (workflow.deletedAt || workflow.archivedAt) {
+      return fail(res, next, 410, 'Workflow has been deleted');
     }
     res.status(200).json({
       success: true,
@@ -296,7 +296,7 @@ export async function saveWorkflowGraph(req, res, next) {
     }
 
     const workflow = await Workflow.findOneAndUpdate(
-      { _id: req.params.id, archivedAt: null },
+      { _id: req.params.id, deletedAt: null, archivedAt: null },
       { $set: { graph } },
       { new: true, runValidators: true }
     ).select('_id graph');
@@ -359,7 +359,7 @@ export async function updateWorkflow(req, res, next) {
       return fail(res, next, 400, 'No workflow fields to update');
     }
     const workflow = await Workflow.findOneAndUpdate(
-      { _id: req.params.id, archivedAt: null },
+      { _id: req.params.id, deletedAt: null, archivedAt: null },
       updates,
       {
         new: true,
@@ -381,17 +381,17 @@ export async function deleteWorkflow(req, res, next) {
     if (!isValidId(req.params.id)) {
       return fail(res, next, 400, 'Invalid workflow id');
     }
-    const workflow = await Workflow.findByIdAndUpdate(
-      req.params.id,
-      { $set: { archivedAt: new Date() } },
+    const workflow = await Workflow.findOneAndUpdate(
+      { _id: req.params.id, deletedAt: null },
+      { $set: { deletedAt: new Date() } },
       { new: true }
     );
     if (!workflow) {
-      return fail(res, next, 404, 'Workflow not found');
+      return failIfWorkflowUnavailable(res, next, req.params.id);
     }
     res.status(200).json({
       success: true,
-      message: 'Workflow archived',
+      message: 'Workflow deleted',
       workflow: toWorkflowResponse(workflow),
     });
   } catch (err) {

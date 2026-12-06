@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
-import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2, Pencil, X, Archive, Sparkles } from 'lucide-react'
-import { archiveWorkflow, runWorkflow, updateWorkflow } from '../services/workflowApi'
+import React, { useRef, useState } from 'react'
+import { Plus, Search, Play, CheckCircle2, XCircle, ArrowRight, Radio, Loader2, Pencil, X, Trash2, Sparkles } from 'lucide-react'
+import { deleteWorkflow, runWorkflow, updateWorkflow } from '../services/workflowApi'
 
 function formatLastRun(timestamp) {
   if (!timestamp || timestamp === 'Never') return 'Never'
@@ -11,7 +11,6 @@ function formatLastRun(timestamp) {
 
 export default function WorkflowsPage({
   workflows = [],
-  demoMode = false,
   loading = false,
   error = '',
   createError = '',
@@ -21,7 +20,7 @@ export default function WorkflowsPage({
   onGenerateWorkflow,
   onRunsChanged,
   onWorkflowRenamed,
-  onWorkflowArchived,
+  onWorkflowDeleted,
 }) {
   const [filter, setFilter] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -31,9 +30,10 @@ export default function WorkflowsPage({
   const [renameDraft, setRenameDraft] = useState('')
   const [renameError, setRenameError] = useState('')
   const [renaming, setRenaming] = useState(false)
-  const [workflowToArchive, setWorkflowToArchive] = useState(null)
-  const [archiveError, setArchiveError] = useState('')
-  const [archiving, setArchiving] = useState(false)
+  const [workflowToDelete, setWorkflowToDelete] = useState(null)
+  const [deleteError, setDeleteError] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const deleteRequestInFlight = useRef(false)
   const [generateDialogOpen, setGenerateDialogOpen] = useState(false)
   const [generationPrompt, setGenerationPrompt] = useState('')
   const [generationError, setGenerationError] = useState('')
@@ -82,26 +82,28 @@ export default function WorkflowsPage({
     }
   }
 
-  const closeArchiveDialog = () => {
-    if (archiving) return
-    setWorkflowToArchive(null)
-    setArchiveError('')
+  const closeDeleteDialog = () => {
+    if (deleting) return
+    setWorkflowToDelete(null)
+    setDeleteError('')
   }
 
-  const handleArchiveWorkflow = async () => {
-    if (demoMode || !workflowToArchive || archiving) return
-    setArchiving(true)
-    setArchiveError('')
+  const handleDeleteWorkflow = async () => {
+    if (!workflowToDelete || deleteRequestInFlight.current) return
+    deleteRequestInFlight.current = true
+    setDeleting(true)
+    setDeleteError('')
     try {
-      await archiveWorkflow(workflowToArchive.id)
-      const archivedWorkflow = workflowToArchive
-      setWorkflowToArchive(null)
-      showToast(`"${archivedWorkflow.name}" was archived. Its run history is preserved.`)
-      await onWorkflowArchived?.(archivedWorkflow)
+      await deleteWorkflow(workflowToDelete.id)
+      const deletedWorkflow = workflowToDelete
+      setWorkflowToDelete(null)
+      showToast(`"${deletedWorkflow.name}" was deleted. Its run history is preserved.`)
+      await onWorkflowDeleted?.(deletedWorkflow)
     } catch (err) {
-      setArchiveError(err.message || 'Could not archive workflow.')
+      setDeleteError(err.message || 'Could not delete workflow.')
     } finally {
-      setArchiving(false)
+      deleteRequestInFlight.current = false
+      setDeleting(false)
     }
   }
 
@@ -270,11 +272,6 @@ export default function WorkflowsPage({
             )}
           </div>
         )}
-        {demoMode && (
-          <div className="rounded-lg border border-[#d8e0d0] bg-[#eef2ea] px-4 py-2.5 text-xs text-[#365a43]">
-            Shared demo workspace: workflow archiving is disabled to preserve public examples.
-          </div>
-        )}
         <div className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
           <div className="divide-y divide-[#e3e7df]">
             {loading ? (
@@ -347,19 +344,16 @@ export default function WorkflowsPage({
                     </button>
                     <button
                       type="button"
-                      disabled={demoMode}
-                      title={demoMode ? 'Archiving is disabled in the shared demo workspace.' : undefined}
                       onClick={(event) => {
                         event.stopPropagation()
-                        if (demoMode) return
-                        setWorkflowToArchive(wf)
-                        setArchiveError('')
+                        setWorkflowToDelete(wf)
+                        setDeleteError('')
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#e3d5d2] bg-[#fdfffc] px-2.5 py-1.5 text-xs font-medium text-[#8c514b] transition hover:bg-[#f8eeec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a8423f] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[#fdfffc]"
-                      aria-label={demoMode ? `Archive disabled in demo mode for ${wf.name}` : `Archive ${wf.name}`}
+                      className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#e3d5d2] bg-[#fdfffc] px-2.5 py-1.5 text-xs font-medium text-[#8c514b] transition hover:bg-[#f8eeec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a8423f]"
+                      aria-label={`Delete ${wf.name}`}
                     >
-                      <Archive className="h-3 w-3" />
-                      <span>Archive</span>
+                      <Trash2 className="h-3 w-3" />
+                      <span>Delete</span>
                     </button>
                     <button 
                       onClick={(e) => handleRunWorkflow(e, wf)}
@@ -472,63 +466,63 @@ export default function WorkflowsPage({
           </form>
         </div>
       )}
-      {workflowToArchive && (
+      {workflowToDelete && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-5"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeArchiveDialog()
+            if (event.target === event.currentTarget) closeDeleteDialog()
           }}
         >
           <section
             role="alertdialog"
             aria-modal="true"
-            aria-labelledby="archive-workflow-title"
-            aria-describedby="archive-workflow-description"
+            aria-labelledby="delete-workflow-title"
+            aria-describedby="delete-workflow-description"
             className="w-full max-w-md rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="archive-workflow-title" className="text-sm font-semibold text-[#252e29]">
-                  Archive workflow?
+                <h2 id="delete-workflow-title" className="text-sm font-semibold text-[#252e29]">
+                  Delete workflow?
                 </h2>
-                <p id="archive-workflow-description" className="mt-1 text-xs leading-5 text-[#576558]">
-                  <span className="font-semibold text-[#252e29]">{workflowToArchive.name}</span> will
-                  be removed from the workflow list and can no longer be edited or run. Existing
-                  execution history will remain available.
+                <p id="delete-workflow-description" className="mt-1 text-xs leading-5 text-[#576558]">
+                  Delete <span className="font-semibold text-[#252e29]">{workflowToDelete.name}</span>?
+                  It will no longer appear in workflows or be editable or runnable. Existing
+                  execution history and trace details will remain available.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={closeArchiveDialog}
-                disabled={archiving}
-                aria-label="Close archive dialog"
+                onClick={closeDeleteDialog}
+                disabled={deleting}
+                aria-label="Close delete dialog"
                 className="rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43] disabled:opacity-50"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {archiveError && (
+            {deleteError && (
               <p role="alert" className="mt-3 text-xs text-[#a8423f]">
-                {archiveError}
+                {deleteError}
               </p>
             )}
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={closeArchiveDialog}
-                disabled={archiving}
+                onClick={closeDeleteDialog}
+                disabled={deleting}
                 className="rounded-[7px] border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee] disabled:opacity-60"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleArchiveWorkflow}
-                disabled={archiving}
+                onClick={handleDeleteWorkflow}
+                disabled={deleting}
                 className="inline-flex items-center gap-2 rounded-[7px] bg-[#a8423f] px-3 py-2 text-xs font-medium text-white transition hover:bg-[#8e3734] disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {archiving && <Loader2 className="h-3 w-3 animate-spin" />}
-                {archiving ? 'Archiving...' : 'Archive workflow'}
+                {deleting && <Loader2 className="h-3 w-3 animate-spin" />}
+                {deleting ? 'Deleting...' : 'Delete workflow'}
               </button>
             </div>
           </section>

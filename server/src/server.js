@@ -3,7 +3,11 @@ import app from './app.js';
 import mongoose from 'mongoose';
 import { connectDB, startDatabaseReconnect } from './config/db.js';
 import { interruptStaleRuns, startStaleRunRecovery } from './services/executionEngine.js';
-import { ensureWorkflowGraphs, migrateUntouchedDefaultConditions, seedWorkflowsIfEmpty } from './services/seedWorkflows.js';
+import {
+  ensureWorkflowGraphs,
+  migrateUntouchedDefaultConditions,
+  seedWorkflowsIfEmpty,
+} from './services/seedWorkflows.js';
 import { initializeDemoLimits } from './services/demoLimits.js';
 
 const PORT = process.env.PORT || 5000;

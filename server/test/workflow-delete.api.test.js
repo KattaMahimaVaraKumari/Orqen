@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
 
 process.env.DEMO_MODE = 'false';
-process.env.MONGO_URI = `mongodb://localhost:27017/orqen_workflow_archive_test_${process.pid}`;
+process.env.MONGO_URI = `mongodb://localhost:27017/orqen_workflow_delete_test_${process.pid}`;
 
 const [{ default: app }, { default: Workflow }, { default: Run }] = await Promise.all([
   import('../src/app.js'),
@@ -18,7 +18,7 @@ async function request(baseUrl, path, options) {
   return { response, body };
 }
 
-test('workflow archive hides workflows, rejects new mutations, and preserves run history', async () => {
+test('workflow deletion hides workflows, rejects new mutations, and preserves run history', async () => {
   await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
   const server = app.listen(0);
   await new Promise((resolve, reject) => {
@@ -31,7 +31,7 @@ test('workflow archive hides workflows, rejects new mutations, and preserves run
     const created = await request(baseUrl, '/workflows', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'Archive lifecycle test' }),
+      body: JSON.stringify({ name: 'Delete lifecycle test' }),
     });
     assert.equal(created.response.status, 201);
     const workflowId = created.body.workflow.id;
@@ -44,13 +44,21 @@ test('workflow archive hides workflows, rejects new mutations, and preserves run
     assert.equal(runCreated.response.status, 201);
     const originalRun = runCreated.body.run;
 
-    const archived = await request(baseUrl, `/workflows/${workflowId}`, {
+    const deleted = await request(baseUrl, `/workflows/${workflowId}`, {
       method: 'DELETE',
     });
-    assert.equal(archived.response.status, 200);
-    assert.equal(archived.body.workflow.id, workflowId);
-    assert.equal(archived.body.workflow.isArchived, true);
-    assert.ok(archived.body.workflow.archivedAt);
+    assert.equal(deleted.response.status, 200);
+    assert.equal(deleted.body.message, 'Workflow deleted');
+    assert.equal(deleted.body.workflow.id, workflowId);
+    assert.equal(deleted.body.workflow.isDeleted, true);
+    assert.ok(deleted.body.workflow.deletedAt);
+    assert.equal(deleted.body.workflow.isArchived, undefined);
+
+    const repeatedDelete = await request(baseUrl, `/workflows/${workflowId}`, {
+      method: 'DELETE',
+    });
+    assert.equal(repeatedDelete.response.status, 410);
+    assert.match(repeatedDelete.body.message, /deleted/i);
 
     const workflowList = await request(baseUrl, '/workflows');
     assert.equal(workflowList.response.status, 200);
@@ -59,9 +67,9 @@ test('workflow archive hides workflows, rejects new mutations, and preserves run
       false
     );
 
-    const archivedWorkflow = await request(baseUrl, `/workflows/${workflowId}`);
-    assert.equal(archivedWorkflow.response.status, 200);
-    assert.equal(archivedWorkflow.body.workflow.isArchived, true);
+    const deletedWorkflow = await request(baseUrl, `/workflows/${workflowId}`);
+    assert.equal(deletedWorkflow.response.status, 200);
+    assert.equal(deletedWorkflow.body.workflow.isDeleted, true);
 
     const update = await request(baseUrl, `/workflows/${workflowId}`, {
       method: 'PUT',
@@ -69,7 +77,7 @@ test('workflow archive hides workflows, rejects new mutations, and preserves run
       body: JSON.stringify({ name: 'Should not update' }),
     });
     assert.equal(update.response.status, 410);
-    assert.match(update.body.message, /archived/i);
+    assert.match(update.body.message, /deleted/i);
 
     const graphSave = await request(baseUrl, `/workflows/${workflowId}/graph`, {
       method: 'PUT',
@@ -77,7 +85,7 @@ test('workflow archive hides workflows, rejects new mutations, and preserves run
       body: JSON.stringify(createDefaultWorkflowGraph()),
     });
     assert.equal(graphSave.response.status, 410);
-    assert.match(graphSave.body.message, /archived/i);
+    assert.match(graphSave.body.message, /deleted/i);
 
     const graphLoad = await request(baseUrl, `/workflows/${workflowId}/graph`);
     assert.equal(graphLoad.response.status, 410);
@@ -88,7 +96,7 @@ test('workflow archive hides workflows, rejects new mutations, and preserves run
       body: JSON.stringify({}),
     });
     assert.equal(rejectedRun.response.status, 410);
-    assert.match(rejectedRun.body.message, /archived/i);
+    assert.match(rejectedRun.body.message, /deleted/i);
 
     const historicalRun = await request(baseUrl, `/runs/${originalRun.id}`);
     assert.equal(historicalRun.response.status, 200);
@@ -101,21 +109,36 @@ test('workflow archive hides workflows, rejects new mutations, and preserves run
     assert.equal(listedRuns.body.runs.length, 1);
     assert.equal(listedRuns.body.runs[0].id, originalRun.id);
 
-    const archivedRecord = await Workflow.findById(workflowId);
+    const deletedRecord = await Workflow.findById(workflowId);
     const preservedRunRecord = await Run.findById(originalRun.id);
-    assert.ok(archivedRecord);
+    assert.ok(deletedRecord);
+    assert.ok(deletedRecord.deletedAt);
     assert.ok(preservedRunRecord);
+    assert.equal(preservedRunRecord.workflow.toString(), deletedRecord._id.toString());
 
     await Workflow.collection.insertOne({
-      name: 'Legacy workflow without archive marker',
+      name: 'Legacy workflow without deletion marker',
       createdAt: new Date(),
       updatedAt: new Date(),
     });
     const workflowsIncludingLegacy = await request(baseUrl, '/workflows');
     assert.ok(
       workflowsIncludingLegacy.body.workflows.some(
-        (workflow) => workflow.name === 'Legacy workflow without archive marker'
+        (workflow) => workflow.name === 'Legacy workflow without deletion marker'
       )
+    );
+    await Workflow.collection.insertOne({
+      name: 'Legacy archived workflow',
+      archivedAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const workflowsWithoutLegacyArchive = await request(baseUrl, '/workflows');
+    assert.equal(
+      workflowsWithoutLegacyArchive.body.workflows.some(
+        (workflow) => workflow.name === 'Legacy archived workflow'
+      ),
+      false
     );
   } finally {
     await mongoose.connection.dropDatabase();

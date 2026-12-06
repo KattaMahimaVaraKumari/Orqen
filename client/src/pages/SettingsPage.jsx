@@ -53,7 +53,7 @@ export default function SettingsPage({ demoMode = false }) {
               </span>
             </div>
             <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4">
-              <span className="text-[#576558]">Workflow archiving</span>
+              <span className="text-[#576558]">Workflow deletion</span>
               <span className="font-mono text-[#252e29] sm:text-right break-words">
                 {demoMode ? 'Disabled in shared demo' : 'Enabled'}
               </span>
