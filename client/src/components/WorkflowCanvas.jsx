@@ -10,6 +10,7 @@ import {
   MousePointer,
   Minus,
   Maximize2,
+  Minimize2,
 } from 'lucide-react'
 
 export default function WorkflowCanvas({
@@ -37,8 +38,56 @@ export default function WorkflowCanvas({
   const [pendingBranch, setPendingBranch] = useState(null)
   const [connectingActionId, setConnectingActionId] = useState(null)
   const [connectionStatus, setConnectionStatus] = useState('')
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [fullscreenError, setFullscreenError] = useState('')
+  const canvasRef = useRef(null)
   const dragRef = useRef(null)
   const suppressClickRef = useRef(false)
+
+  useEffect(() => {
+    const syncFullscreenState = () => {
+      setIsFullscreen(document.fullscreenElement === canvasRef.current)
+    }
+
+    document.addEventListener('fullscreenchange', syncFullscreenState)
+    return () => document.removeEventListener('fullscreenchange', syncFullscreenState)
+  }, [])
+
+  useEffect(() => {
+    if (!isFullscreen) return undefined
+
+    const handleFullscreenKeyDown = (event) => {
+      if (event.key !== 'Escape' || document.fullscreenElement !== canvasRef.current) return
+      event.preventDefault()
+      document.exitFullscreen().catch(() => {
+        setFullscreenError('Could not exit fullscreen. Please try again.')
+      })
+    }
+
+    document.addEventListener('keydown', handleFullscreenKeyDown, true)
+    return () => document.removeEventListener('keydown', handleFullscreenKeyDown, true)
+  }, [isFullscreen])
+
+  const toggleFullscreen = async () => {
+    const canvasElement = canvasRef.current
+    if (!canvasElement) return
+
+    setFullscreenError('')
+    try {
+      if (document.fullscreenElement === canvasElement) {
+        await document.exitFullscreen()
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen()
+        await canvasElement.requestFullscreen()
+      } else if (canvasElement.requestFullscreen) {
+        await canvasElement.requestFullscreen()
+      } else {
+        setFullscreenError('Fullscreen is not supported by this browser.')
+      }
+    } catch {
+      setFullscreenError('Could not change fullscreen mode. Check your browser permissions and try again.')
+    }
+  }
   const displayedGraph = dragPosition && graph
     ? {
       ...graph,
@@ -289,7 +338,7 @@ export default function WorkflowCanvas({
   ) + connectorPadding)
 
   return (
-    <div className="relative flex flex-col flex-1 min-h-0 w-full lg:h-full figma-canvas-grid overflow-hidden select-none">
+    <div ref={canvasRef} className="relative flex flex-col flex-1 min-h-0 w-full lg:h-full figma-canvas-grid overflow-hidden select-none">
 
       {/* Canvas Top Legend & Status Overlays */}
       <div className="px-3 pt-2.5 pb-1 flex flex-wrap items-start justify-between gap-2 z-20 pointer-events-none lg:contents">
@@ -368,6 +417,12 @@ export default function WorkflowCanvas({
           </div>
         )}
       </div>
+
+      {fullscreenError && (
+        <div role="alert" className="absolute right-3 top-3 z-30 max-w-[calc(100%-24px)] rounded-lg border border-[#f1cbc9] bg-[#fdfffc] px-3 py-2 text-xs text-[#a8423f] shadow-sm sm:right-5 sm:top-5">
+          {fullscreenError}
+        </div>
+      )}
 
       {/* Scrollable Graph Canvas */}
       <div className="relative flex-1 min-h-0 w-full overflow-auto pb-16 lg:pb-0">
@@ -763,8 +818,15 @@ export default function WorkflowCanvas({
           <Plus className="w-4 h-4" />
         </button>
         <div className="w-px h-4 bg-[#e3e7df]" />
-        <button className="p-1.5 rounded hover:bg-[#f1f4ee] hover:text-[#252e29] cursor-pointer" title="Fit to view">
-          <Maximize2 className="w-4 h-4" />
+        <button
+          type="button"
+          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          aria-pressed={isFullscreen}
+          title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+          onClick={toggleFullscreen}
+          className="p-1.5 rounded hover:bg-[#f1f4ee] hover:text-[#252e29] cursor-pointer"
+        >
+          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
         </button>
       </div>
 
