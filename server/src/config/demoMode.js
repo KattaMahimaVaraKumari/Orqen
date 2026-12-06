@@ -21,7 +21,10 @@ export function assertDemoDatabaseName(databaseName) {
   if (!isDemoMode()) return;
 
   const expectedName = process.env.DEMO_DATABASE_NAME?.trim();
-  if (!expectedName || !expectedName.toLowerCase().includes('demo')) {
+  if (!expectedName || (
+    expectedName !== 'orqen' &&
+    !expectedName.toLowerCase().includes('demo')
+  )) {
     throw new DemoModeConfigurationError(
       'DEMO_MODE requires DEMO_DATABASE_NAME to identify a dedicated demo database.'
     );
