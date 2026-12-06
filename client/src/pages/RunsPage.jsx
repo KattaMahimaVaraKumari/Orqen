@@ -131,16 +131,27 @@ export default function RunsPage({ onOpenStudio }) {
     return true
   })
 
+  const mappedRuns = filteredRuns.map((r) => ({
+    run: r,
+    shortId: r.id.length > 12 ? `${r.id.slice(0, 8)}…` : r.id,
+    isSuccess: r.status === 'succeeded',
+    isFailed: r.status === 'failed' || r.status === 'interrupted',
+    duration: formatDuration(r.startedAt, r.finishedAt),
+    timestamp: formatTimestamp(r.startedAt),
+    trigger: formatTriggerLabel(r.triggerInput),
+    stepLabel: r.nodeCount ? `${r.nodeCount} steps` : '—',
+  }))
+
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
       {/* Header */}
       <header className="min-h-20 px-4 py-4 bg-[#fdfffc] border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-3 shrink-0 sm:px-8">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#252e29]">
               Execution History
             </h1>
-            <span className="text-xs font-mono text-[#365a43] bg-[#eef2ea] px-2 py-0.5 rounded border border-[#c9d2c2]">
+            <span className="shrink-0 text-xs font-mono text-[#365a43] bg-[#eef2ea] px-2 py-0.5 rounded border border-[#c9d2c2]">
               Live Runner
             </span>
           </div>
@@ -160,8 +171,8 @@ export default function RunsPage({ onOpenStudio }) {
       </header>
 
       {/* Filter Ribbon */}
-      <div className="p-8 pb-4 max-w-6xl w-full flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="px-4 pt-5 pb-3 sm:px-8 sm:pt-8 sm:pb-4 max-w-6xl w-full flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           {['all', 'success', 'failed'].map((s) => (
             <button
               key={s}
@@ -182,8 +193,8 @@ export default function RunsPage({ onOpenStudio }) {
         </div>
       </div>
 
-      {/* Runs Table */}
-      <div className="px-8 pb-8 max-w-6xl w-full">
+      {/* Runs Table / Mobile Cards */}
+      <div className="px-4 pb-6 sm:px-8 sm:pb-8 max-w-6xl w-full">
         <div className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
           {loading ? (
             <div className="p-8 flex items-center justify-center gap-2 text-xs text-[#747f70]">
@@ -207,84 +218,133 @@ export default function RunsPage({ onOpenStudio }) {
               <p>Run a workflow from Workflow Studio or the Workflows page to generate records.</p>
             </div>
           ) : (
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#e3e7df] text-[11px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
-                  <th className="py-3 px-6">Run ID</th>
-                  <th className="py-3 px-4">Workflow</th>
-                  <th className="py-3 px-4">Trigger</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Duration</th>
-                  <th className="py-3 px-4">Steps</th>
-                  <th className="py-3 px-6 text-right">Timestamp</th>
-                  <th className="py-3 px-4 text-right">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e3e7df]">
-                {filteredRuns.map((r) => {
-                  const isSuccess = r.status === 'succeeded'
-                  const isFailed = r.status === 'failed' || r.status === 'interrupted'
-                  const duration = formatDuration(r.startedAt, r.finishedAt)
-                  const timestamp = formatTimestamp(r.startedAt)
-                  const trigger = formatTriggerLabel(r.triggerInput)
-                  const stepLabel = r.nodeCount ? `${r.nodeCount} steps` : '—'
-
-                  return (
-                    <React.Fragment key={r.id}>
-                      <tr
-                        onClick={() => onOpenStudio?.({ id: r.workflowId, name: r.workflowName })}
-                        className="hover:bg-[#f1f4ee]/50 transition-colors cursor-pointer"
-                      >
-                        <td className="py-3 px-6 font-mono text-[11px] text-[#252e29] font-medium" title={r.id}>
-                          {r.id.length > 12 ? `${r.id.slice(0, 8)}…` : r.id}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-[#252e29]">{r.workflowName}</td>
-                        <td className="py-3 px-4 font-mono text-[11px] text-[#576558]">{trigger}</td>
-                        <td className="py-3 px-4">
-                          <span className={`inline-flex items-center gap-1 font-medium text-[11px] capitalize ${
-                            isSuccess ? 'text-[#365a43]' : isFailed ? 'text-[#a8423f]' : 'text-[#747f70]'
-                          }`}>
-                            {isSuccess && <Check className="w-3.5 h-3.5" />}
-                            {isFailed && <XCircle className="w-3.5 h-3.5" />}
-                            {!isSuccess && !isFailed && <Minus className="w-3.5 h-3.5" />}
-                            <span>{r.status}</span>
+            <>
+              {/* Mobile Card List (< 768px) */}
+              <div className="divide-y divide-[#e3e7df] md:hidden">
+                {mappedRuns.map(({ run: r, shortId, isSuccess, isFailed, duration, timestamp, trigger, stepLabel }) => (
+                  <div key={r.id} className="p-4 space-y-3 hover:bg-[#f1f4ee]/50 transition-colors">
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudio?.({ id: r.workflowId, name: r.workflowName })}
+                      className="w-full space-y-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#365a43]"
+                    >
+                      <span className="flex items-start justify-between gap-3">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold text-[#252e29] truncate">{r.workflowName}</span>
+                          <span className="mt-0.5 block font-mono text-[11px] text-[#747f70] truncate" title={r.id}>
+                            ID {shortId} · {trigger}
                           </span>
-                        </td>
-                        <td className="py-3 px-4 font-mono text-[11px] text-[#747f70]">{duration}</td>
-                        <td className="py-3 px-4 text-[#576558]">{stepLabel}</td>
-                        <td className="py-3 px-6 text-right font-mono text-[11px] text-[#747f70]">{timestamp}</td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              openRunDetails(r)
-                            }}
-                            className="rounded border border-[#d8e0d0] bg-[#fdfffc] px-2 py-1 text-[11px] font-medium text-[#365a43] transition hover:bg-[#eef2ea] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
-                          >
-                            Inspect
-                          </button>
-                        </td>
-                      </tr>
+                        </span>
+                        <span className={`shrink-0 inline-flex items-center gap-1 font-medium text-[11px] capitalize ${
+                          isSuccess ? 'text-[#365a43]' : isFailed ? 'text-[#a8423f]' : 'text-[#747f70]'
+                        }`}>
+                          {isSuccess && <Check className="w-3.5 h-3.5" />}
+                          {isFailed && <XCircle className="w-3.5 h-3.5" />}
+                          {!isSuccess && !isFailed && <Minus className="w-3.5 h-3.5" />}
+                          <span>{r.status}</span>
+                        </span>
+                      </span>
+
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-[#747f70]">
+                        <span>{duration}</span>
+                        <span>{stepLabel}</span>
+                        <span>{timestamp}</span>
+                      </span>
+
                       {r.error && (
-                        <tr className="bg-[#fbeeed]/60">
-                          <td colSpan={8} className="px-6 py-2.5 text-xs leading-relaxed">
-                            <span className="font-semibold text-[#a8423f]">Failure reason: </span>
-                            <span className="whitespace-pre-wrap break-words text-[#576558]">{r.error}</span>
+                        <span className="block rounded-lg border border-[#f1cbc9] bg-[#fbeeed]/80 px-3 py-2 text-xs leading-relaxed">
+                          <span className="font-semibold text-[#a8423f]">Failure reason: </span>
+                          <span className="whitespace-pre-wrap break-words text-[#576558]">{r.error}</span>
+                        </span>
+                      )}
+                    </button>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => openRunDetails(r)}
+                        className="rounded border border-[#d8e0d0] bg-[#fdfffc] px-2.5 py-1 text-[11px] font-medium text-[#365a43] transition hover:bg-[#eef2ea] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
+                      >
+                        Inspect
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Tablet & Desktop Table (>= 768px) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#e3e7df] text-[11px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
+                      <th className="py-3 px-6 whitespace-nowrap">Run ID</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Workflow</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Trigger</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Status</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Duration</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Steps</th>
+                      <th className="py-3 px-6 text-right whitespace-nowrap">Timestamp</th>
+                      <th className="py-3 px-4 text-right whitespace-nowrap">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e3e7df]">
+                    {mappedRuns.map(({ run: r, shortId, isSuccess, isFailed, duration, timestamp, trigger, stepLabel }) => (
+                      <React.Fragment key={r.id}>
+                        <tr
+                          onClick={() => onOpenStudio?.({ id: r.workflowId, name: r.workflowName })}
+                          className="hover:bg-[#f1f4ee]/50 transition-colors cursor-pointer"
+                        >
+                          <td className="py-3 px-6 font-mono text-[11px] text-[#252e29] font-medium whitespace-nowrap" title={r.id}>
+                            {shortId}
+                          </td>
+                          <td className="py-3 px-4 font-semibold text-[#252e29] max-w-[200px] truncate">{r.workflowName}</td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-[#576558] whitespace-nowrap">{trigger}</td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1 font-medium text-[11px] capitalize ${
+                              isSuccess ? 'text-[#365a43]' : isFailed ? 'text-[#a8423f]' : 'text-[#747f70]'
+                            }`}>
+                              {isSuccess && <Check className="w-3.5 h-3.5" />}
+                              {isFailed && <XCircle className="w-3.5 h-3.5" />}
+                              {!isSuccess && !isFailed && <Minus className="w-3.5 h-3.5" />}
+                              <span>{r.status}</span>
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-[#747f70] whitespace-nowrap">{duration}</td>
+                          <td className="py-3 px-4 text-[#576558] whitespace-nowrap">{stepLabel}</td>
+                          <td className="py-3 px-6 text-right font-mono text-[11px] text-[#747f70] whitespace-nowrap">{timestamp}</td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                openRunDetails(r)
+                              }}
+                              className="rounded border border-[#d8e0d0] bg-[#fdfffc] px-2 py-1 text-[11px] font-medium text-[#365a43] transition hover:bg-[#eef2ea] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
+                            >
+                              Inspect
+                            </button>
                           </td>
                         </tr>
-                      )}
-                    </React.Fragment>
-                  )
-                })}
-              </tbody>
-            </table>
+                        {r.error && (
+                          <tr className="bg-[#fbeeed]/60">
+                            <td colSpan={8} className="px-6 py-2.5 text-xs leading-relaxed">
+                              <span className="font-semibold text-[#a8423f]">Failure reason: </span>
+                              <span className="whitespace-pre-wrap break-words text-[#576558]">{r.error}</span>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>
       {selectedRunSummary && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-5"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-3 sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) closeRunDetails()
           }}
@@ -295,12 +355,12 @@ export default function RunsPage({ onOpenStudio }) {
             aria-labelledby="run-details-title"
             className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[#d8e0d0] bg-[#fdfffc] shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
           >
-            <header className="flex items-start justify-between gap-4 border-b border-[#e3e7df] px-5 py-4">
-              <div>
+            <header className="flex items-start justify-between gap-3 border-b border-[#e3e7df] px-4 py-3 sm:px-5 sm:py-4">
+              <div className="min-w-0">
                 <h2 id="run-details-title" className="text-sm font-semibold text-[#252e29]">
                   Run details
                 </h2>
-                <p className="mt-1 text-xs text-[#576558]">
+                <p className="mt-1 text-xs text-[#576558] break-words">
                   {selectedRunSummary.workflowName} · {selectedRunSummary.id}
                 </p>
               </div>
@@ -308,12 +368,12 @@ export default function RunsPage({ onOpenStudio }) {
                 type="button"
                 onClick={closeRunDetails}
                 aria-label="Back to execution history"
-                className="rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
+                className="shrink-0 rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
               >
                 <X className="h-4 w-4" />
               </button>
             </header>
-            <div className="flex-1 overflow-y-auto p-5 select-text">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 select-text">
               {runDetailLoading ? (
                 <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#747f70]">
                   <Loader2 className="h-4 w-4 animate-spin text-[#365a43]" />

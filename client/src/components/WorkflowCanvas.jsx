@@ -14,6 +14,7 @@ import {
 
 export default function WorkflowCanvas({
   graph,
+  latestRun = null,
   loading = false,
   loadError = '',
   saving = false,
@@ -50,6 +51,7 @@ export default function WorkflowCanvas({
     : graph
   const nodes = displayedGraph?.nodes || []
   const edges = displayedGraph?.edges || []
+  const runNodesById = new Map((latestRun?.nodes || []).map((runNode) => [runNode.nodeId, runNode]))
   const steps = nodes.map((node, index) => {
     const Icon = node.type === 'trigger'
       ? GitBranch
@@ -58,17 +60,6 @@ export default function WorkflowCanvas({
         : node.config.handler === 'mock.linear.createIssue'
           ? AlertCircle
           : MessageSquare
-    const defaultDetail = {
-      'step-1': 'acme / storefront',
-      'step-3': 'Slack message with incident payload',
-      'step-4': 'Title: "Production Deploy Failed"',
-    }[node.id]
-    const defaultMeta = {
-      'step-1': 'Event received   ·   12 ms',
-      'step-2': 'Matched   ·   3 ms',
-      'step-3': 'Dispatched   ·   184 ms',
-      'step-4': 'Created   ·   312 ms',
-    }[node.id]
     const configDetail = node.type === 'condition'
       ? `${node.config.field} ${node.config.operator} ${JSON.stringify(node.config.value)}`
       : node.type === 'trigger'
@@ -76,13 +67,29 @@ export default function WorkflowCanvas({
         : node.config.detail || (node.config.handler === 'mock.slack.notify'
           ? `Channel: ${node.config.channel}`
           : `Issue: ${node.config.title}`)
+    const runNode = runNodesById.get(node.id)
+    const fallbackMeta = node.type === 'trigger'
+      ? 'Trigger input'
+      : node.type === 'condition'
+        ? 'Branch rule'
+        : 'Local mock action'
+    let meta = fallbackMeta
+    if (runNode) {
+      const start = runNode.startedAt ? new Date(runNode.startedAt).getTime() : NaN
+      const end = runNode.finishedAt ? new Date(runNode.finishedAt).getTime() : NaN
+      const duration = Number.isFinite(start) && Number.isFinite(end)
+        ? `${Math.max(0, end - start)} ms`
+        : null
+      const statusLabel = runNode.status.charAt(0).toUpperCase() + runNode.status.slice(1)
+      meta = duration ? `${statusLabel} · ${duration}` : statusLabel
+    }
 
     return {
       ...node,
       badge: `${String(index + 1).padStart(2, '0')}  ·  ${node.type.toUpperCase()}`,
       title: node.label,
-      detail: configDetail || defaultDetail,
-      meta: defaultMeta || 'Configured',
+      detail: configDetail || fallbackMeta,
+      meta,
       icon: Icon,
       width: node.type === 'action' ? 276 : 248,
     }
@@ -282,75 +289,88 @@ export default function WorkflowCanvas({
   ) + connectorPadding)
 
   return (
-    <div className="relative w-full h-full figma-canvas-grid overflow-auto select-none">
+    <div className="relative flex flex-col flex-1 min-h-0 w-full lg:h-full figma-canvas-grid overflow-hidden select-none">
 
-      {/* Top Right Canvas Legend */}
-      <div className="absolute top-5 right-7 z-10 text-right pointer-events-none">
-        <div className="text-[10px] font-bold tracking-wider text-[#747f70] uppercase">
-          WORKFLOW CANVAS
+      {/* Canvas Top Legend & Status Overlays */}
+      <div className="px-3 pt-2.5 pb-1 flex flex-wrap items-start justify-between gap-2 z-20 pointer-events-none lg:contents">
+        <div className="text-left pointer-events-none lg:absolute lg:top-5 lg:right-7 lg:z-10 lg:text-right">
+          <div className="text-[10px] font-bold tracking-wider text-[#747f70] uppercase">
+            WORKFLOW CANVAS
+          </div>
+          <div className="text-xs text-[#576558] font-mono mt-0.5">
+            {nodes.length} steps / {integrations.size} integrations
+          </div>
         </div>
-        <div className="text-xs text-[#576558] font-mono mt-0.5">
-          {nodes.length} steps / {integrations.size} integrations
-        </div>
+
+        {(saving || saveError) && (
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2 lg:absolute lg:top-[62px] lg:right-7 lg:z-20">
+            {saving && (
+              <div role="status" className="rounded border border-[#d8e0d0] bg-[#fdfffc] px-2 py-1 text-[10px] font-mono text-[#576558] shadow-sm">
+                Saving graph...
+              </div>
+            )}
+            {saveError && (
+              <div role="alert" className="flex items-center gap-2 rounded border border-[#e3e7df] bg-[#fdfffc] px-2 py-1 text-[10px] font-mono text-[#a8423f] shadow-sm">
+                <span>{saveError}</span>
+                {onRetrySave && (
+                  <button type="button" onClick={onRetrySave} className="font-medium text-[#365a43] hover:underline">
+                    {saveRetryLabel}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {(loading || loadError || connectionStatus) && (
+          <div className="pointer-events-auto flex flex-col gap-2 w-full lg:w-auto lg:absolute lg:top-[136px] lg:left-5 lg:z-20">
+            {(loading || loadError) && (
+              <div className="rounded-lg border border-[#d8e0d0] bg-[#fdfffc] px-3 py-2 text-xs text-[#576558] shadow-sm">
+                {loading ? (
+                  <span role="status">Loading workflow graph...</span>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <span role="alert">{loadError}</span>
+                    {onRetryLoad && (
+                      <button
+                        type="button"
+                        onClick={onRetryLoad}
+                        className="font-medium text-[#365a43] hover:underline"
+                      >
+                        Retry
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            {connectionStatus && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-wrap items-center gap-3 rounded-lg border border-[#d8e0d0] bg-[#fdfffc]/95 px-3 py-2 text-xs text-[#576558] shadow-sm backdrop-blur-md"
+              >
+                <span>{connectionStatus}</span>
+                {pendingBranch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingBranch(null)
+                      setConnectionStatus('Connection cancelled.')
+                    }}
+                    className="rounded-md border border-[#d8e0d0] px-2 py-1 text-[10px] font-semibold text-[#365a43] transition hover:bg-[#f1f4ee] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#648453]"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {saving && (
-        <div role="status" className="absolute top-[62px] right-7 z-20 rounded border border-[#d8e0d0] bg-[#fdfffc] px-2 py-1 text-[10px] font-mono text-[#576558] shadow-sm">
-          Saving graph...
-        </div>
-      )}
-      {saveError && (
-        <div role="alert" className="absolute top-[62px] right-7 z-20 flex items-center gap-2 rounded border border-[#e3e7df] bg-[#fdfffc] px-2 py-1 text-[10px] font-mono text-[#a8423f] shadow-sm">
-          {saveError}
-          {onRetrySave && (
-            <button type="button" onClick={onRetrySave} className="font-medium text-[#365a43] hover:underline">
-              {saveRetryLabel}
-            </button>
-          )}
-        </div>
-      )}
-      {(loading || loadError) && (
-        <div className="absolute top-[82px] left-5 z-20 rounded-lg border border-[#d8e0d0] bg-[#fdfffc] px-3 py-2 text-xs text-[#576558] shadow-sm">
-          {loading ? (
-            <span role="status">Loading workflow graph...</span>
-          ) : (
-            <div className="flex items-center gap-3">
-              <span role="alert">{loadError}</span>
-              {onRetryLoad && (
-                <button
-                  type="button"
-                  onClick={onRetryLoad}
-                  className="font-medium text-[#365a43] hover:underline"
-                >
-                  Retry
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-      {connectionStatus && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="absolute top-[82px] left-5 z-20 flex items-center gap-3 rounded-lg border border-[#d8e0d0] bg-[#fdfffc]/95 px-3 py-2 text-xs text-[#576558] shadow-sm backdrop-blur-md"
-        >
-          <span>{connectionStatus}</span>
-          {pendingBranch && (
-            <button
-              type="button"
-              onClick={() => {
-                setPendingBranch(null)
-                setConnectionStatus('Connection cancelled.')
-              }}
-              className="rounded-md border border-[#d8e0d0] px-2 py-1 text-[10px] font-semibold text-[#365a43] transition hover:bg-[#f1f4ee] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#648453]"
-            >
-              Cancel
-            </button>
-          )}
-        </div>
-      )}
-
+      {/* Scrollable Graph Canvas */}
+      <div className="relative flex-1 min-h-0 w-full overflow-auto pb-16 lg:pb-0">
       <div
         className="relative"
         style={{
@@ -711,9 +731,10 @@ export default function WorkflowCanvas({
         )
       })}
       </div>
+      </div>
 
       {/* Floating Canvas Controls (bottom left) */}
-      <div className="absolute bottom-6 left-7 z-20 flex items-center gap-1.5 p-1 rounded-lg bg-[#fdfffc] border border-[#e3e7df] shadow-[0_2px_8px_rgba(0,0,0,0.04)] text-[#747f70]">
+      <div className="absolute bottom-3 left-3 sm:bottom-6 sm:left-7 z-20 flex items-center gap-1 sm:gap-1.5 p-1 rounded-lg bg-[#fdfffc]/95 backdrop-blur-sm border border-[#e3e7df] shadow-[0_2px_8px_rgba(0,0,0,0.06)] text-[#747f70] max-w-[calc(100%-24px)]">
         <button className="p-1.5 rounded bg-[#f1f4ee] text-[#252e29] cursor-pointer">
           <MousePointer className="w-4 h-4" />
         </button>

@@ -64,6 +64,7 @@ export async function connectDB() {
 export function startDatabaseReconnect({
   onConnected = async () => {},
   connect = connectDB,
+  connection = mongoose.connection,
   logger = console,
   initialDelayMs = DB_RECONNECT_INITIAL_DELAY_MS,
   maxDelayMs = DB_RECONNECT_MAX_DELAY_MS,
@@ -74,45 +75,81 @@ export function startDatabaseReconnect({
   let timeout = null;
   let attemptInProgress = false;
   let attempts = 0;
+  let connectionIsAvailable = connection.readyState === 1;
 
   const stop = () => {
     if (stopped) return;
     stopped = true;
     if (timeout) clearTimeout(timeout);
     timeout = null;
+    connection.removeListener('disconnected', handleDisconnected);
     if (reconnectLoop?.stop === stop) reconnectLoop = null;
   };
 
-  const schedule = () => {
-    if (stopped) return;
-    const delay = Math.min(initialDelayMs * (2 ** attempts), maxDelayMs);
-    attempts += 1;
+  const schedule = (delay) => {
+    if (stopped || connectionIsAvailable || timeout || attemptInProgress) return;
     timeout = setTimeout(attemptConnection, delay);
     timeout.unref();
+  };
+
+  const handleDisconnected = () => {
+    connectionIsAvailable = false;
+    attempts = 0;
+    schedule(initialDelayMs);
+  };
+
+  const scheduleRetry = () => {
+    if (stopped || connectionIsAvailable) return;
+    const delay = Math.min(initialDelayMs * (2 ** attempts), maxDelayMs);
+    attempts += 1;
+    schedule(delay);
   };
 
   const attemptConnection = async () => {
     timeout = null;
     if (stopped || attemptInProgress) return;
+    if (connection.readyState === 1) {
+      if (!connectionIsAvailable) {
+        attemptInProgress = true;
+        connectionIsAvailable = true;
+        attempts = 0;
+        try {
+          await onConnected();
+        } catch (err) {
+          logger.error(`[Database] Reconnection initialization failed: ${err.message}`);
+        } finally {
+          attemptInProgress = false;
+          if (!connectionIsAvailable) scheduleRetry();
+        }
+      }
+      return;
+    }
+
     attemptInProgress = true;
     try {
       const connected = await connect();
       if (stopped) return;
       if (connected) {
-        stop();
-        await onConnected();
+        connectionIsAvailable = true;
+        attempts = 0;
+        try {
+          await onConnected();
+        } catch (err) {
+          logger.error(`[Database] Reconnection initialization failed: ${err.message}`);
+        }
         return;
       }
     } catch (err) {
       logger.error(`[Database] Reconnection attempt failed: ${err.message}`);
     } finally {
       attemptInProgress = false;
+      if (!connectionIsAvailable) scheduleRetry();
     }
-    schedule();
   };
 
   reconnectLoop = { stop };
-  schedule();
+  connection.on('disconnected', handleDisconnected);
+  if (!connectionIsAvailable) schedule(initialDelayMs);
   return stop;
 }
 

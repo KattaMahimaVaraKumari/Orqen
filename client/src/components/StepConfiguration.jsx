@@ -88,7 +88,7 @@ export default function StepConfiguration({
 
   if (!step) {
     return (
-      <aside className="absolute inset-x-0 bottom-0 z-30 h-[65%] w-full border-t border-[#e3e7df] bg-[#fdfffc] p-6 text-center text-xs text-[#747f70] md:static md:h-full md:w-[320px] md:shrink-0 md:border-l md:border-t-0">
+      <aside className="absolute inset-x-0 bottom-0 z-30 h-[70%] w-full border-t border-[#e3e7df] bg-[#fdfffc] p-6 text-center text-xs text-[#747f70] shadow-[0_-8px_24px_rgba(30,46,26,0.12)] md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-[320px] md:border-l md:border-t-0 md:shadow-[-8px_0_24px_rgba(30,46,26,0.12)] lg:static lg:shrink-0 lg:shadow-none">
         Select a step to configure its parameters.
       </aside>
     )
@@ -153,7 +153,7 @@ export default function StepConfiguration({
   const stepError = stepRunNode?.error
 
   return (
-    <aside className="absolute inset-x-0 bottom-0 z-30 flex h-[65%] w-full flex-col justify-between overflow-y-auto border-t border-[#e3e7df] bg-[#fdfffc] select-none md:static md:h-full md:w-[320px] md:shrink-0 md:border-l md:border-t-0">
+    <aside className="absolute inset-x-0 bottom-0 z-30 flex h-[70%] w-full flex-col justify-between overflow-y-auto overflow-x-hidden border-t border-[#e3e7df] bg-[#fdfffc] shadow-[0_-8px_24px_rgba(30,46,26,0.12)] select-none md:inset-y-0 md:right-0 md:left-auto md:h-full md:w-[320px] md:border-l md:border-t-0 md:shadow-[-8px_0_24px_rgba(30,46,26,0.12)] lg:static lg:shrink-0 lg:shadow-none">
       <div>
         <div className="p-5 pb-3">
           <div className="flex items-center justify-between mb-1">
@@ -455,7 +455,7 @@ export default function StepConfiguration({
                       type="button"
                       onClick={() => insertPlaceholder(`{{${path}}}`)}
                       title={`Click to insert {{${path}}}`}
-                      className="inline-flex items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#365a43] hover:border-[#648453] hover:bg-[#f1f4ee] transition cursor-pointer"
+                      className="inline-flex max-w-full break-all text-left items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#365a43] hover:border-[#648453] hover:bg-[#f1f4ee] transition cursor-pointer"
                     >
                       &#123;&#123;{path}&#125;&#125;
                     </button>

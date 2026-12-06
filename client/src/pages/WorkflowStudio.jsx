@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { X } from 'lucide-react'
 import WorkflowHeader from '../components/WorkflowHeader'
 import EditorToolbar from '../components/EditorToolbar'
 import WorkflowCanvas from '../components/WorkflowCanvas'
@@ -162,6 +163,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
   const [latestRun, setLatestRun] = useState(null)
   const [latestRunLoading, setLatestRunLoading] = useState(Boolean(workflowId))
   const [latestRunError, setLatestRunError] = useState('')
+  const [definitionOpen, setDefinitionOpen] = useState(false)
 
   useEffect(() => {
     const viewport = window.matchMedia('(min-width: 768px)')
@@ -169,6 +171,15 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
     viewport.addEventListener('change', handleViewportChange)
     return () => viewport.removeEventListener('change', handleViewportChange)
   }, [])
+
+  useEffect(() => {
+    if (!definitionOpen) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setDefinitionOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [definitionOpen])
 
   const updateGraphSaveStatus = (status) => {
     graphSaveStatusRef.current = status
@@ -689,15 +700,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
   }
 
   const handleViewDefinition = () => {
-    const def = JSON.stringify({
-      id: workflow?.title?.toLowerCase().replace(/\s+/g, '-') || 'custom-flow',
-      intent: workflow?.intentText,
-      trigger: "github.deployment_status",
-      conditions: [{ field: "deployment.environment", op: "equals", value: "production" }],
-      actions: ["slack.notify_channel", "linear.create_issue"],
-      safety: { safeEngine: true, arbitraryCodeAllowed: false }
-    }, null, 2)
-    prompt("Workflow DAG JSON Definition (Read-only):", def)
+    if (!graphRef.current && !graph) return
+    setDefinitionOpen(true)
   }
 
   const handlePublish = async () => {
@@ -776,6 +780,36 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
             ? 'Wait for graph changes to finish saving before running.'
             : ''
 
+  const structureError = graph ? getGraphStructureError(graph) : null
+  const validationState = graphLoading
+    ? { status: 'loading', label: 'Validating workflow...' }
+    : graphLoadError
+      ? { status: 'error', label: 'Graph failed to load' }
+      : invalidConfiguration
+        ? { status: 'invalid', label: invalidConfiguration.error }
+        : structureError
+          ? { status: 'invalid', label: structureError }
+          : graphSaveError
+            ? { status: 'error', label: 'Unsaved graph error' }
+            : !graph
+              ? { status: 'loading', label: 'No workflow graph loaded' }
+              : { status: 'valid', label: 'Workflow graph is valid' }
+
+  const activeGraphForDefinition = graphRef.current || graph
+  const activeDefinition = activeGraphForDefinition
+    ? JSON.stringify({
+      id: workflowId || null,
+      title: workflow?.title || 'Untitled Workflow',
+      intent: workflow?.intentText || '',
+      nodes: activeGraphForDefinition.nodes,
+      edges: activeGraphForDefinition.edges,
+      safety: {
+        safeEngine: true,
+        arbitraryCodeAllowed: false,
+      },
+    }, null, 2)
+    : ''
+
   return (
     <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-[#f7f8f5] relative">
       {/* Toast Notification Alert */}
@@ -785,14 +819,63 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
         </div>
       )}
 
+      {definitionOpen && activeDefinition && (
+        <div
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#252e29]/30 p-3 sm:p-5"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setDefinitionOpen(false)
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="workflow-definition-title"
+            className="w-full max-w-2xl rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-4 sm:p-5 shadow-[0_8px_32px_rgba(30,46,26,0.16)] flex flex-col max-h-[88vh]"
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="workflow-definition-title" className="text-sm font-semibold text-[#252e29]">
+                  Workflow DAG Definition
+                </h2>
+                <p className="mt-1 text-xs text-[#576558]">
+                  Read-only JSON snapshot of the active workflow graph.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDefinitionOpen(false)}
+                aria-label="Close definition"
+                className="p-1.5 rounded-[7px] text-[#747f70] hover:text-[#252e29] hover:bg-[#f1f4ee] transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <pre className="mt-4 flex-1 overflow-auto rounded-lg border border-[#e3e7df] bg-[#f7f8f5] p-3.5 text-[11px] leading-relaxed font-mono text-[#252e29]">
+              {activeDefinition}
+            </pre>
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDefinitionOpen(false)}
+                className="rounded-[7px] border border-[#e3e7df] bg-[#fdfffc] px-3 py-2 text-xs font-medium text-[#576558] transition hover:bg-[#f1f4ee] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {intentEditorOpen && (
-        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#252e29]/20 p-5">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#252e29]/20 p-3 sm:p-5">
           <form
             role="dialog"
             aria-modal="true"
             aria-labelledby="intent-editor-title"
             onSubmit={handleSaveIntent}
-            className="w-full max-w-xl rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.16)]"
+            className="w-full max-w-xl max-h-[90%] overflow-y-auto rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-4 sm:p-5 shadow-[0_8px_32px_rgba(30,46,26,0.16)]"
           >
             <h2 id="intent-editor-title" className="text-sm font-semibold text-[#252e29]">
               Edit workflow intent
@@ -834,7 +917,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
       {triggerInputEditorOpen && (
         <div
-          className="absolute inset-0 z-40 flex items-center justify-center bg-[#252e29]/30 p-5"
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#252e29]/30 p-3 sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
               setTriggerInputEditorOpen(false)
@@ -847,7 +930,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
             aria-modal="true"
             aria-labelledby="trigger-input-title"
             onSubmit={handleSubmitRun}
-            className="w-full max-w-2xl rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-5 shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
+            className="w-full max-w-2xl max-h-[90%] overflow-y-auto rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-4 sm:p-5 shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
           >
             <h2 id="trigger-input-title" className="text-sm font-semibold text-[#252e29]">
               Configure trigger input
@@ -921,6 +1004,8 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
       <EditorToolbar 
         activeTab={activeTab}
         onSelectTab={setActiveTab}
+        validationState={validationState}
+        definitionDisabled={!graph}
         onViewDefinition={handleViewDefinition}
         onPublish={handlePublish}
       />
@@ -932,10 +1017,12 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
         <div className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden">
           
           {/* Main Visual Canvas Area */}
-          <div className="flex-1 h-full min-h-0 relative overflow-hidden">
-            {/* Intent Capsule Floating Top-Left */}
+          <div className="flex-1 h-full min-h-0 flex flex-col lg:block relative overflow-hidden">
+            {/* Intent Capsule (Stacked above canvas below lg, floating top-left on desktop) */}
             <IntentCapsule 
               intentText={workflow?.intentText}
+              stepCount={graph?.nodes?.length ?? null}
+              autoSynced={Boolean(workflowId)}
               onEditIntent={() => {
                 setIntentDraft(workflow?.intentText || '')
                 setIntentEditorOpen(true)
@@ -945,6 +1032,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
             {/* Interactive Flowchart Graph Canvas */}
             <WorkflowCanvas 
               graph={graph}
+              latestRun={latestRun}
               loading={graphLoading}
               loadError={graphLoadError}
               saving={graphSaving}

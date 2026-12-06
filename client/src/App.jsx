@@ -362,6 +362,19 @@ export default function App() {
     return data.workflow
   }
 
+  const navigationProps = {
+    activeNav: currentPage,
+    onSelectNav: navigateTo,
+    workflows,
+    workflowsLoaded: !workflowsLoading && !workflowsError,
+    selectedWorkflowId,
+    totalRuns: dashboardMetrics?.totalRuns ?? null,
+    demoMode,
+    onOpenWorkflow: handleOpenStudioWithWorkflow,
+    onCreateWorkflow: handleCreateWorkflow,
+    creatingWorkflow: creating,
+  }
+
   return (
     <div className="h-screen w-screen flex flex-col md:flex-row overflow-hidden bg-[#f7f8f5] font-sans antialiased">
       {/* Mobile Top Bar (< 768px) */}
@@ -394,10 +407,7 @@ export default function App() {
           }}
         >
           <div className="relative h-full flex bg-[#f3f4f0] shadow-xl">
-            <WorkspaceNavigation
-              activeNav={currentPage}
-              onSelectNav={navigateTo}
-            />
+            <WorkspaceNavigation {...navigationProps} />
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}
@@ -412,10 +422,7 @@ export default function App() {
 
       {/* 1. Left Workspace Navigation (Figma 216px standard) */}
       <div className="hidden h-full md:flex">
-        <WorkspaceNavigation
-          activeNav={currentPage}
-          onSelectNav={navigateTo}
-        />
+        <WorkspaceNavigation {...navigationProps} />
       </div>
 
       {/* 2. Dynamic Router Viewport */}
@@ -515,7 +522,7 @@ export default function App() {
         )}
 
         {currentPage === 'settings' && (
-          <SettingsPage />
+          <SettingsPage demoMode={demoMode} />
         )}
       </main>
     </div>

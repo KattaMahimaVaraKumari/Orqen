@@ -1,96 +1,133 @@
-import React, { useState } from 'react'
-import { Plug, Check, Plus, ExternalLink, ShieldCheck } from 'lucide-react'
+import React from 'react'
+import { MessageSquare, AlertCircle, GitBranch, Sparkles, ShieldCheck } from 'lucide-react'
+
+const SUPPORTED_HANDLERS = [
+  {
+    id: 'trigger-json',
+    name: 'Manual JSON Trigger',
+    handlerId: 'trigger',
+    category: 'Workflow Input',
+    mode: 'Local Input',
+    description: 'Accepts a JSON payload when running a workflow from Studio or the Runs API.',
+    icon: GitBranch,
+  },
+  {
+    id: 'mock-slack',
+    name: 'Slack Notification (Mock)',
+    handlerId: 'mock.slack.notify',
+    category: 'Messaging Simulation',
+    mode: 'Local Mock',
+    description: 'Simulates sending a channel message locally and records the payload in run telemetry. Does not post to live Slack.',
+    icon: MessageSquare,
+  },
+  {
+    id: 'mock-linear',
+    name: 'Linear Issue Creator (Mock)',
+    handlerId: 'mock.linear.createIssue',
+    category: 'Issue Simulation',
+    mode: 'Local Mock',
+    description: 'Simulates creating a Linear issue locally (returns MOCK-1) and records the title and description in run telemetry.',
+    icon: AlertCircle,
+  },
+  {
+    id: 'ai-generator',
+    name: 'AI Workflow Generator',
+    handlerId: 'POST /api/workflows/generate',
+    category: 'Server-Side Drafts',
+    mode: 'Server Managed',
+    description: 'Generates validated draft graphs from natural language on the server without exposing API credentials to the browser.',
+    icon: Sparkles,
+  },
+]
+
+const EXTERNAL_INTEGRATIONS = [
+  { name: 'GitHub Webhooks', category: 'Source Control & CI' },
+  { name: 'Live Slack OAuth', category: 'Messaging & Alerts' },
+  { name: 'Live Linear OAuth', category: 'Issue Tracking' },
+]
 
 export default function ConnectionsPage() {
-  const [connections, setConnections] = useState([
-    { id: 'conn-1', name: 'GitHub Integration', category: 'Source Control & CI', status: 'Connected', account: 'github.com/acme-org', icon: '🐙', events: '12 active webhooks' },
-    { id: 'conn-2', name: 'Slack Bot Workspace', category: 'Messaging & Alerts', status: 'Connected', account: '#engineering, #alerts', icon: '💬', events: 'Incoming Webhook v2' },
-    { id: 'conn-3', name: 'Linear Workspace', category: 'Issue Tracking', status: 'Connected', account: 'acme.linear.app (Engineering team)', icon: '📐', events: 'API v1' },
-    { id: 'conn-4', name: 'AWS CloudWatch / S3', category: 'Cloud Infrastructure', status: 'Connected', account: 'Account: 9481-2041-9920', icon: '☁️', events: 'IAM Role Delegated' },
-    { id: 'conn-5', name: 'Datadog Monitors', category: 'Observability', status: 'Disconnected', account: 'api.datadoghq.com', icon: '📊', events: 'Not configured' },
-    { id: 'conn-6', name: 'PagerDuty On-Call', category: 'Incident Response', status: 'Disconnected', account: 'acme.pagerduty.com', icon: '🚨', events: 'Not configured' },
-  ])
-
-  const toggleConnection = (id) => {
-    setConnections(prev => prev.map(c => {
-      if (c.id === id) {
-        const nextStatus = c.status === 'Connected' ? 'Disconnected' : 'Connected'
-        return { ...c, status: nextStatus }
-      }
-      return c
-    }))
-  }
-
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
       {/* Header */}
-      <header className="h-20 px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0">
-        <div>
+      <header className="min-h-20 px-4 py-4 bg-[#fdfffc] border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-3 shrink-0 sm:px-8">
+        <div className="min-w-0">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#252e29]">
-            Connections & Integrations
+            Handlers &amp; Integrations
           </h1>
           <p className="text-xs text-[#576558] mt-0.5 font-medium">
-            Manage authenticated APIs, OAuth credentials, and safe webhook handlers
+            Deterministic local mock handlers supported by Orqen&apos;s safe execution engine
+          </p>
+        </div>
+      </header>
+
+      <div className="p-4 sm:p-8 max-w-6xl w-full space-y-6">
+        <div className="rounded-lg border border-[#d8e0d0] bg-[#eef2ea] px-4 py-3 text-xs text-[#365a43] flex items-start gap-2.5">
+          <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
+          <p className="min-w-0 leading-relaxed">
+            In this MVP release, workflow actions execute deterministic local mock handlers only. No external OAuth tokens or live third-party webhooks are connected.
           </p>
         </div>
 
-        <button 
-          onClick={() => alert("Add integration dialog")}
-          className="px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Connection</span>
-        </button>
-      </header>
-
-      {/* Grid */}
-      <div className="p-8 max-w-6xl w-full">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {connections.map((c) => {
-            const isConnected = c.status === 'Connected'
-            return (
-              <div 
-                key={c.id}
-                className="p-5 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-start justify-between mb-3">
-                    <div className="w-10 h-10 rounded-lg bg-[#f1f4ee] border border-[#d8e0d0] flex items-center justify-center text-xl">
-                      {c.icon}
+        <section>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#747f70] mb-3">
+            Supported Runtime Capabilities
+          </h2>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {SUPPORTED_HANDLERS.map((item) => {
+              const Icon = item.icon
+              return (
+                <div
+                  key={item.id}
+                  className="min-w-0 p-4 sm:p-5 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] flex flex-col justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-start justify-between gap-3 mb-3">
+                      <div className="w-10 h-10 shrink-0 rounded-lg bg-[#f1f4ee] border border-[#d8e0d0] flex items-center justify-center text-[#365a43]">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <span className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full border bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]">
+                        {item.mode}
+                      </span>
                     </div>
-                    <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
-                      isConnected 
-                        ? 'bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]' 
-                        : 'bg-[#f7f8f5] text-[#747f70] border-[#e3e7df]'
-                    }`}>
-                      {c.status}
-                    </span>
-                  </div>
 
-                  <h3 className="text-sm font-semibold text-[#252e29] mb-0.5">
-                    {c.name}
-                  </h3>
-                  <div className="text-[11px] font-mono text-[#747f70] mb-2">
-                    {c.category}
+                    <h3 className="text-sm font-semibold text-[#252e29] mb-0.5">
+                      {item.name}
+                    </h3>
+                    <div className="text-[11px] font-mono text-[#747f70] mb-2 break-words">
+                      {item.category} · {item.handlerId}
+                    </div>
+                    <p className="text-xs text-[#576558] leading-relaxed">
+                      {item.description}
+                    </p>
                   </div>
-                  <p className="text-xs text-[#576558] leading-relaxed truncate font-mono">
-                    {c.account}
-                  </p>
                 </div>
+              )
+            })}
+          </div>
+        </section>
 
-                <div className="pt-4 mt-4 border-t border-[#e3e7df] flex items-center justify-between">
-                  <span className="text-[10px] text-[#747f70] font-mono">{c.events}</span>
-                  <button
-                    onClick={() => toggleConnection(c.id)}
-                    className="text-xs text-[#365a43] hover:underline font-medium cursor-pointer"
-                  >
-                    {isConnected ? 'Disconnect' : 'Connect'}
-                  </button>
+        <section>
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#747f70] mb-3">
+            External Integrations (Not Connected)
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {EXTERNAL_INTEGRATIONS.map((item) => (
+              <div
+                key={item.name}
+                className="min-w-0 p-4 rounded-xl bg-[#fdfffc] border border-[#e3e7df] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-[#252e29] truncate">{item.name}</div>
+                  <div className="text-[11px] font-mono text-[#747f70] truncate">{item.category}</div>
                 </div>
+                <span className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full border bg-[#f7f8f5] text-[#747f70] border-[#e3e7df]">
+                  Not connected
+                </span>
               </div>
-            )
-          })}
-        </div>
+            ))}
+          </div>
+        </section>
       </div>
     </div>
   )

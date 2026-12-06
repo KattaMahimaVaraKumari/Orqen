@@ -33,14 +33,12 @@ if (dbConnected) {
   await initializeDatabase();
 }
 
-const stopDatabaseReconnect = dbConnected
-  ? () => {}
-  : startDatabaseReconnect({
-      onConnected: async () => {
-        console.log('[Database] Connection restored; initializing workflows and recovering unfinished runs.');
-        await initializeDatabase();
-      },
-    });
+const stopDatabaseReconnect = startDatabaseReconnect({
+  onConnected: async () => {
+    console.log('[Database] Connection restored; initializing workflows and recovering unfinished runs.');
+    await initializeDatabase();
+  },
+});
 const stopStaleRunRecovery = startStaleRunRecovery();
 const stopBackgroundWork = () => {
   stopDatabaseReconnect();

@@ -1,112 +1,89 @@
-import React, { useState } from 'react'
-import { ShieldCheck, Key, Bell, Users, Check } from 'lucide-react'
+import React from 'react'
+import { ShieldCheck, Lock } from 'lucide-react'
 
-export default function SettingsPage() {
-  const [workspaceName, setWorkspaceName] = useState('Acme Engineering')
-  const [safeMode, setSafeMode] = useState(true)
-  const [saved, setSaved] = useState(false)
-
-  const handleSave = (e) => {
-    e.preventDefault()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2000)
-  }
-
+export default function SettingsPage({ demoMode = false }) {
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
       {/* Header */}
-      <header className="h-20 px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0">
-        <div>
+      <header className="min-h-20 px-4 py-4 bg-[#fdfffc] border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-3 shrink-0 sm:px-8">
+        <div className="min-w-0 flex-1">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#252e29]">
-            Workspace Settings
+            Workspace Runtime &amp; Safety
           </h1>
           <p className="text-xs text-[#576558] mt-0.5 font-medium">
-            Configure safety guarantees, webhook keys, and runtime parameters
+            Read-only summary of enforced server execution guarantees and environment limits
           </p>
         </div>
 
-        {saved && (
-          <span className="text-xs text-[#365a43] font-medium flex items-center gap-1.5 bg-[#eef2ea] px-3 py-1.5 rounded-full border border-[#c9d2c2]">
-            <Check className="w-3.5 h-3.5" />
-            <span>Settings saved successfully</span>
-          </span>
-        )}
+        <span className={`shrink-0 text-xs font-medium px-3 py-1 rounded-full border ${
+          demoMode
+            ? 'bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]'
+            : 'bg-[#f7f8f5] text-[#576558] border-[#e3e7df]'
+        }`}>
+          {demoMode ? 'Shared Demo Mode' : 'Standard Mode'}
+        </span>
       </header>
 
-      {/* Settings Form Body */}
-      <div className="p-8 max-w-4xl w-full">
-        <form onSubmit={handleSave} className="space-y-6">
-          
-          {/* General Section */}
-          <div className="p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-4">
-            <h2 className="text-sm font-semibold text-[#252e29]">General Information</h2>
-            
-            <div>
-              <label className="block text-xs font-medium text-[#576558] mb-1">
-                Workspace Display Name
-              </label>
-              <input 
-                type="text" 
-                value={workspaceName}
-                onChange={(e) => setWorkspaceName(e.target.value)}
-                className="w-full max-w-md px-3 py-2 rounded-lg bg-[#fdfffc] border border-[#e3e7df] text-xs text-[#252e29] focus:outline-none focus:border-[#365a43] transition font-sans"
-              />
-            </div>
-          </div>
-
-          {/* Execution Safety Engine */}
-          <div className="p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-4">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#365a43]" />
+      <div className="p-4 sm:p-8 max-w-4xl w-full space-y-5 sm:space-y-6">
+        {/* Execution Safety Engine */}
+        <div className="p-4 sm:p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-[#365a43] shrink-0" />
               <h2 className="text-sm font-semibold text-[#252e29]">Safe Execution Engine</h2>
             </div>
-            
-            <p className="text-xs text-[#576558] leading-relaxed">
-              Orqen strictly enforces deterministic execution. Workflows execute only explicitly registered handlers and will never run arbitrary shell commands or unsanctioned code.
-            </p>
-
-            <div className="flex items-center justify-between pt-2">
-              <div>
-                <div className="text-xs font-medium text-[#252e29]">Predefined Action Guard</div>
-                <div className="text-[11px] text-[#747f70]">Block any unvalidated node parameter</div>
-              </div>
-              <input 
-                type="checkbox" 
-                checked={safeMode} 
-                onChange={(e) => setSafeMode(e.target.checked)}
-                className="w-4 h-4 text-[#365a43] rounded border-[#c9d2c2] cursor-pointer"
-              />
-            </div>
+            <span className="shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full border bg-[#eef2ea] text-[#365a43] border-[#c9d2c2]">
+              Always enforced
+            </span>
           </div>
 
-          {/* API Credentials */}
-          <div className="p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-4">
-            <div className="flex items-center gap-2">
-              <Key className="w-4 h-4 text-[#747f70]" />
-              <h2 className="text-sm font-semibold text-[#252e29]">API Keys & Secrets</h2>
-            </div>
-            
-            <p className="text-xs text-[#576558]">
-              All sensitive keys are strictly managed server-side and never exposed in client bundles.
-            </p>
+          <p className="text-xs text-[#576558] leading-relaxed break-words">
+            Orqen strictly enforces deterministic DAG validation and executes only explicitly allowlisted local mock handlers (<code className="font-mono text-[11px] break-all">mock.slack.notify</code> and <code className="font-mono text-[11px] break-all">mock.linear.createIssue</code>). Arbitrary code, shell commands, and unvalidated node parameters are always rejected by the server.
+          </p>
+        </div>
 
-            <div className="flex items-center justify-between p-3 rounded-lg bg-[#f7f8f5] border border-[#e3e7df] font-mono text-xs">
-              <span className="text-[#576558]">ORQEN_PRODUCTION_KEY</span>
-              <span className="text-[#747f70]">orq_live_********************84fa</span>
+        {/* Workspace Limits */}
+        <div className="p-4 sm:p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-3">
+          <h2 className="text-sm font-semibold text-[#252e29]">Environment &amp; Quotas</h2>
+          <div className="divide-y divide-[#e3e7df] rounded-lg border border-[#e3e7df] bg-[#f7f8f5] text-xs">
+            <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4">
+              <span className="text-[#576558]">Workspace mode</span>
+              <span className="font-mono text-[#252e29] font-medium sm:text-right break-words">
+                {demoMode ? 'DEMO_MODE=true (Shared Demo)' : 'Standard'}
+              </span>
             </div>
+            <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4">
+              <span className="text-[#576558]">Workflow archiving</span>
+              <span className="font-mono text-[#252e29] sm:text-right break-words">
+                {demoMode ? 'Disabled in shared demo' : 'Enabled'}
+              </span>
+            </div>
+            {demoMode && (
+              <>
+                <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4">
+                  <span className="text-[#576558]">Demo quotas</span>
+                  <span className="font-mono text-[#252e29] sm:text-right break-words">25 workflows · 1,000 runs</span>
+                </div>
+                <div className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4">
+                  <span className="text-[#576558]">Rate limits (15 min window)</span>
+                  <span className="font-mono text-[#252e29] sm:text-right break-words">60 writes · 30 runs · 5 AI drafts</span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Server-Side Credentials */}
+        <div className="p-4 sm:p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-3">
+          <div className="flex items-center gap-2">
+            <Lock className="w-4 h-4 text-[#747f70] shrink-0" />
+            <h2 className="text-sm font-semibold text-[#252e29]">Server-Side Configuration</h2>
           </div>
 
-          {/* Save Button */}
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="px-5 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer"
-            >
-              Save Changes
-            </button>
-          </div>
-
-        </form>
+          <p className="text-xs text-[#576558] leading-relaxed">
+            Database credentials and AI provider keys are configured exclusively in server environment files and are never exposed to or editable from the client application.
+          </p>
+        </div>
       </div>
     </div>
   )

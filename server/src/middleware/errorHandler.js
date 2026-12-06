@@ -23,7 +23,8 @@ export function errorHandler(err, req, res, next) {
       : res.statusCode === 200
         ? 500
         : res.statusCode;
-  const message = statusCode >= 500
+  const isDatabaseUnavailable = statusCode === 503 && err.message === 'Database is unavailable';
+  const message = statusCode >= 500 && !isDatabaseUnavailable
     ? 'An unexpected server error occurred.'
     : err.message || 'Request failed.';
 

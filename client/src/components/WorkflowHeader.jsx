@@ -36,9 +36,9 @@ export default function WorkflowHeader({
       </div>
 
       {/* Actions */}
-      <div className="flex w-full flex-wrap items-center justify-end gap-2.5 sm:w-auto">
+      <div className="flex w-full flex-wrap items-center justify-start sm:justify-end gap-2 sm:gap-2.5 sm:w-auto">
         {/* Autosave Status */}
-        <div role="status" aria-live="polite" className="hidden md:flex items-center gap-1.5 text-xs text-[#747f70] mr-1">
+        <div role="status" aria-live="polite" className="flex items-center gap-1.5 text-xs text-[#747f70] mr-1">
           <SaveStateIcon className={`w-3.5 h-3.5 ${saveStatePresentation.className}`} />
           <span>{saveStatePresentation.label}</span>
         </div>
@@ -46,7 +46,7 @@ export default function WorkflowHeader({
         {runDisabledReason && !isRunning && (
           <span
             id="run-disabled-reason"
-            className="max-w-40 text-right text-[10px] leading-tight text-[#a8423f]"
+            className="w-full text-left sm:w-auto sm:max-w-48 sm:text-right text-[10px] leading-tight text-[#a8423f]"
           >
             {runDisabledReason}
           </span>

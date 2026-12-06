@@ -74,12 +74,12 @@ export default function ExecutionMonitor({
       {/* Monitor Header / Toggle Bar */}
       <div 
         onClick={() => setIsExpanded(prev => !prev)}
-        className="h-10 px-6 flex items-center justify-between cursor-pointer hover:bg-[#f7f8f5] transition-colors"
+        className="h-10 px-4 sm:px-6 flex items-center justify-between gap-2 cursor-pointer hover:bg-[#f7f8f5] transition-colors"
       >
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs text-[#747f70]">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 text-xs text-[#747f70] shrink-0">
             {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            <span className="font-bold uppercase tracking-wider text-[11px]">
+            <span className="font-bold uppercase tracking-wider text-[11px] truncate">
               EXECUTION RUNNER
             </span>
           </div>
@@ -128,7 +128,7 @@ export default function ExecutionMonitor({
 
       {/* Collapsible Steps Table */}
       {isExpanded && (
-        <div className="flex-1 overflow-y-auto border-t border-[#e3e7df]">
+        <div className="flex-1 overflow-auto border-t border-[#e3e7df]">
           {!hasRun && latestRunLoading ? (
             <div className="h-full flex items-center justify-center p-4 text-xs text-[#747f70]">
               <span>Loading the latest saved run...</span>
@@ -144,7 +144,7 @@ export default function ExecutionMonitor({
           ) : (
             <>
               {latestRun.error && !nodes.some((node) => node.error === latestRun.error) && (
-                <div role="alert" className="mx-6 mt-3 rounded border border-[#f1cbc9] bg-[#fbeeed] px-3 py-2 text-xs leading-relaxed text-[#a8423f]">
+                <div role="alert" className="mx-4 sm:mx-6 mt-3 rounded border border-[#f1cbc9] bg-[#fbeeed] px-3 py-2 text-xs leading-relaxed text-[#a8423f]">
                   <span className="font-semibold">Run error:</span> {latestRun.error}
                 </div>
               )}
@@ -153,14 +153,14 @@ export default function ExecutionMonitor({
                   <span>{latestRun.error ? 'No step details are available for this run.' : 'No step records are available for this run.'}</span>
                 </div>
               ) : (
-                <table className="w-full text-left text-xs">
+                <table className="w-full min-w-[540px] text-left text-xs">
               <thead>
                 <tr className="border-b border-[#e3e7df] text-[10px] font-semibold text-[#747f70] uppercase bg-[#f7f8f5]">
-                  <th className="py-1.5 px-6">Step</th>
-                  <th className="py-1.5 px-4">Status</th>
-                  <th className="py-1.5 px-4">Latency</th>
-                  <th className="py-1.5 px-4">Detail</th>
-                  <th className="py-1.5 px-6 text-right">Time</th>
+                  <th className="py-1.5 px-4 sm:px-6 whitespace-nowrap">Step</th>
+                  <th className="py-1.5 px-4 whitespace-nowrap">Status</th>
+                  <th className="py-1.5 px-4 whitespace-nowrap">Latency</th>
+                  <th className="py-1.5 px-4 whitespace-nowrap">Detail</th>
+                  <th className="py-1.5 px-4 sm:px-6 text-right whitespace-nowrap">Time</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e3e7df]">
@@ -227,7 +227,7 @@ export default function ExecutionMonitor({
       )}
       {isTraceOpen && latestRun && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-5"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#252e29]/40 p-3 sm:p-5"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setIsTraceOpen(false)
           }}
@@ -238,12 +238,12 @@ export default function ExecutionMonitor({
             aria-labelledby="execution-trace-title"
             className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[#d8e0d0] bg-[#fdfffc] shadow-[0_8px_32px_rgba(30,46,26,0.2)]"
           >
-            <header className="flex items-center justify-between border-b border-[#e3e7df] px-5 py-4">
-              <div>
+            <header className="flex items-start justify-between gap-3 border-b border-[#e3e7df] px-4 py-3 sm:px-5 sm:py-4">
+              <div className="min-w-0">
                 <h2 id="execution-trace-title" className="text-sm font-semibold text-[#252e29]">
                   Full execution trace
                 </h2>
-                <p className="mt-1 text-xs text-[#576558]">
+                <p className="mt-1 text-xs text-[#576558] break-words">
                   {latestRun.workflowName} · {latestRun.status} · {latestRun.id}
                 </p>
               </div>
@@ -251,7 +251,7 @@ export default function ExecutionMonitor({
                 type="button"
                 onClick={() => setIsTraceOpen(false)}
                 aria-label="Close execution trace"
-                className="rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
+                className="shrink-0 rounded p-1 text-[#747f70] transition hover:bg-[#eaece5] hover:text-[#252e29] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#365a43]"
               >
                 <X className="h-4 w-4" />
               </button>

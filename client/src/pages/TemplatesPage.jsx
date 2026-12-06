@@ -105,8 +105,8 @@ export default function TemplatesPage({ onSelectTemplate }) {
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
       {/* Header */}
-      <header className="h-20 px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex items-center justify-between shrink-0">
-        <div>
+      <header className="min-h-20 px-4 py-4 sm:px-8 bg-[#fdfffc] border-b border-[#e3e7df] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="min-w-0">
           <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#252e29]">
             Workflow Templates
           </h1>
@@ -117,20 +117,20 @@ export default function TemplatesPage({ onSelectTemplate }) {
       </header>
 
       {/* Grid */}
-      <div className="p-8 max-w-6xl w-full">
+      <div className="p-4 sm:p-8 max-w-6xl w-full">
         {creationError && (
           <p role="alert" className="mb-4 rounded-lg border border-[#e3d5d2] bg-[#f8eeec] px-4 py-3 text-xs text-[#a8423f]">
             {creationError}
           </p>
         )}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
           {templates.map((t) => (
             <div 
               key={t.id}
-              className="p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] flex flex-col justify-between"
+              className="min-w-0 p-4 sm:p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-center justify-between mb-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <span className="text-[10px] font-mono text-[#365a43] bg-[#eef2ea] px-2 py-0.5 rounded font-medium border border-[#c9d2c2]">
                     {t.category}
                   </span>
@@ -144,7 +144,7 @@ export default function TemplatesPage({ onSelectTemplate }) {
                   {t.description}
                 </p>
 
-                <div className="flex items-center gap-2 text-xs font-mono text-[#747f70]">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-mono text-[#747f70]">
                   <span className="text-[11px] uppercase tracking-wider text-[#9ea89b]">Mock actions:</span>
                   {t.integrations.map((item, idx) => (
                     <span key={idx} className="bg-[#f1f4ee] px-2 py-0.5 rounded text-[#252e29] font-sans text-[11px] border border-[#e3e7df]">
@@ -154,7 +154,7 @@ export default function TemplatesPage({ onSelectTemplate }) {
                 </div>
               </div>
 
-              <div className="pt-4 mt-5 border-t border-[#e3e7df] flex items-center justify-between">
+              <div className="pt-4 mt-5 border-t border-[#e3e7df] flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs font-mono text-[#747f70]">{t.complexity}</span>
                 <button
                   onClick={() => handleUseTemplate(t)}
