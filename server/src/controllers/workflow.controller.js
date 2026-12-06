@@ -7,6 +7,7 @@ import {
   validateWorkflowGraph,
 } from '../services/workflowGraph.js';
 import { reserveDemoResource } from '../services/demoLimits.js';
+import { isDemoMode } from '../config/demoMode.js';
 
 const STATUSES = ['Active', 'Draft', 'Paused'];
 const RUN_STATES = ['success', 'failed'];
@@ -219,6 +220,7 @@ export async function listWorkflows(req, res, next) {
 
     res.status(200).json({
       success: true,
+      demoMode: isDemoMode(),
       workflows: workflows.map((workflow) => (
         toWorkflowResponse(
           workflow,

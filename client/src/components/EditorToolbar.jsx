@@ -1,12 +1,9 @@
 import React from 'react'
 import { Check, Code2, ChevronDown } from 'lucide-react'
 
-export default function EditorToolbar({ activeTab, onSelectTab, onViewDefinition, onPublish }) {
+export default function EditorToolbar({ activeTab = 'editor', onSelectTab, onViewDefinition, onPublish }) {
   const tabs = [
     { id: 'editor', label: 'Editor' },
-    { id: 'runs', label: 'Runs' },
-    { id: 'versions', label: 'Versions' },
-    { id: 'settings', label: 'Settings' },
   ]
 
   return (
@@ -18,7 +15,7 @@ export default function EditorToolbar({ activeTab, onSelectTab, onViewDefinition
           return (
             <button
               key={tab.id}
-              onClick={() => onSelectTab(tab.id)}
+              onClick={() => onSelectTab?.(tab.id)}
               className={`h-full flex items-center text-xs font-medium transition cursor-pointer relative ${
                 isActive
                   ? 'text-[#252e29] font-semibold'

@@ -29,7 +29,7 @@ export default function WorkspaceNavigation({ activeNav, onSelectNav }) {
   ]
 
   return (
-    <aside className="w-[216px] h-full shrink-0 bg-[#f3f4f0] border-r border-[#e3e7df] flex flex-col justify-between select-none">
+    <aside className="w-[216px] h-full shrink-0 overflow-y-auto bg-[#f3f4f0] border-r border-[#e3e7df] flex flex-col justify-between select-none">
       <div className="flex flex-col">
         {/* Brand Logo */}
         <div className="px-6 pt-6 pb-4">

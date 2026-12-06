@@ -11,8 +11,11 @@ function formatLastRun(timestamp) {
 
 export default function WorkflowsPage({
   workflows = [],
+  demoMode = false,
   loading = false,
   error = '',
+  createError = '',
+  onDismissCreateError,
   onOpenStudio,
   onCreateWorkflow,
   onGenerateWorkflow,
@@ -86,7 +89,7 @@ export default function WorkflowsPage({
   }
 
   const handleArchiveWorkflow = async () => {
-    if (!workflowToArchive || archiving) return
+    if (demoMode || !workflowToArchive || archiving) return
     setArchiving(true)
     setArchiveError('')
     try {
@@ -251,7 +254,27 @@ export default function WorkflowsPage({
       </div>
 
       {/* Workflows List Table */}
-      <div className="px-8 pb-8 max-w-6xl w-full">
+      <div className="px-8 pb-8 max-w-6xl w-full space-y-3">
+        {createError && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-[#e3d5d2] bg-[#f8eeec] px-4 py-3 text-xs text-[#a8423f]">
+            <span>Could not create workflow: {createError}</span>
+            {onDismissCreateError && (
+              <button
+                type="button"
+                onClick={onDismissCreateError}
+                aria-label="Dismiss creation error"
+                className="rounded p-0.5 text-[#a8423f] hover:bg-[#f1cbc9]/50 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+        {demoMode && (
+          <div className="rounded-lg border border-[#d8e0d0] bg-[#eef2ea] px-4 py-2.5 text-xs text-[#365a43]">
+            Shared demo workspace: workflow archiving is disabled to preserve public examples.
+          </div>
+        )}
         <div className="rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] overflow-hidden">
           <div className="divide-y divide-[#e3e7df]">
             {loading ? (
@@ -324,13 +347,16 @@ export default function WorkflowsPage({
                     </button>
                     <button
                       type="button"
+                      disabled={demoMode}
+                      title={demoMode ? 'Archiving is disabled in the shared demo workspace.' : undefined}
                       onClick={(event) => {
                         event.stopPropagation()
+                        if (demoMode) return
                         setWorkflowToArchive(wf)
                         setArchiveError('')
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#e3d5d2] bg-[#fdfffc] px-2.5 py-1.5 text-xs font-medium text-[#8c514b] transition hover:bg-[#f8eeec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a8423f]"
-                      aria-label={`Archive ${wf.name}`}
+                      className="inline-flex items-center gap-1.5 rounded-[7px] border border-[#e3d5d2] bg-[#fdfffc] px-2.5 py-1.5 text-xs font-medium text-[#8c514b] transition hover:bg-[#f8eeec] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a8423f] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-[#fdfffc]"
+                      aria-label={demoMode ? `Archive disabled in demo mode for ${wf.name}` : `Archive ${wf.name}`}
                     >
                       <Archive className="h-3 w-3" />
                       <span>Archive</span>

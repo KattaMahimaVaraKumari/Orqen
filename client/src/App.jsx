@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
+import { Menu, X } from 'lucide-react'
 import WorkspaceNavigation from './components/WorkspaceNavigation'
 import WorkflowStudio from './pages/WorkflowStudio'
 import OverviewPage from './pages/OverviewPage'
@@ -18,6 +19,16 @@ import {
 } from './services/workflowApi'
 
 const VALID_PAGES = ['studio', 'overview', 'workflows', 'runs', 'connections', 'templates', 'settings']
+
+const PAGE_LABELS = {
+  studio: 'Studio',
+  overview: 'Overview',
+  workflows: 'Workflows',
+  runs: 'Runs',
+  connections: 'Connections',
+  templates: 'Templates',
+  settings: 'Settings',
+}
 
 const EMPTY_STUDIO = {
   title: 'Deployment guardian',
@@ -48,9 +59,12 @@ export default function App() {
   const [draftWorkflow, setDraftWorkflow] = useState(EMPTY_STUDIO)
   const [workflows, setWorkflows] = useState([])
   const [dashboardMetrics, setDashboardMetrics] = useState(null)
+  const [demoMode, setDemoMode] = useState(false)
   const [workflowsLoading, setWorkflowsLoading] = useState(true)
   const [workflowsError, setWorkflowsError] = useState('')
+  const [createError, setCreateError] = useState('')
   const [creating, setCreating] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const workflowRequestVersionRef = useRef(0)
   const studioOpenRequestVersionRef = useRef(0)
   const [unavailableWorkflow, setUnavailableWorkflow] = useState(null)
@@ -66,6 +80,7 @@ export default function App() {
       const nextWorkflows = data.workflows || []
       setWorkflows(nextWorkflows)
       setDashboardMetrics(data.dashboard || null)
+      setDemoMode(Boolean(data.demoMode))
       setWorkflowsError('')
       if (initial) {
         const requestedId = getWorkflowIdFromUrl()
@@ -127,7 +142,27 @@ export default function App() {
     }
   }, [])
 
+  useEffect(() => {
+    const viewport = window.matchMedia('(min-width: 768px)')
+    const handleViewportChange = (event) => {
+      if (event.matches) setMobileNavOpen(false)
+    }
+    viewport.addEventListener('change', handleViewportChange)
+    return () => viewport.removeEventListener('change', handleViewportChange)
+  }, [])
+
+  useEffect(() => {
+    if (!mobileNavOpen) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setMobileNavOpen(false)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [mobileNavOpen])
+
   const navigateTo = (pageId, workflowId = selectedWorkflowId) => {
+    setMobileNavOpen(false)
+    setCreateError('')
     setCurrentPage(pageId)
     if (pageId !== 'studio' || !workflowId) {
       studioOpenRequestVersionRef.current += 1
@@ -244,7 +279,7 @@ export default function App() {
   const handleCreateWorkflow = async () => {
     if (creating) return
     setCreating(true)
-    setWorkflowsError('')
+    setCreateError('')
     try {
       const data = await createWorkflow({
         name: 'Untitled workflow',
@@ -260,7 +295,7 @@ export default function App() {
       rememberWorkflow(data.workflow)
       navigateTo('studio', data.workflow.id)
     } catch (err) {
-      setWorkflowsError(err.message || 'Could not create workflow')
+      setCreateError(err.message || 'Could not create workflow')
     } finally {
       setCreating(false)
     }
@@ -328,7 +363,53 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen flex overflow-hidden bg-[#f7f8f5] font-sans antialiased">
+    <div className="h-screen w-screen flex flex-col md:flex-row overflow-hidden bg-[#f7f8f5] font-sans antialiased">
+      {/* Mobile Top Bar (< 768px) */}
+      <div className="md:hidden flex items-center justify-between px-4 py-2.5 bg-[#f3f4f0] border-b border-[#e3e7df] shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="text-xl font-semibold tracking-[-0.05em] text-[#252e29] font-sans">
+            orqen
+          </span>
+          <span className="text-[11px] font-medium text-[#576558] bg-[#eaece5] px-2 py-0.5 rounded border border-[#d8e0d0] truncate">
+            {PAGE_LABELS[currentPage] || 'Studio'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen((open) => !open)}
+          aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={mobileNavOpen}
+          className="p-1.5 rounded-md border border-[#d8e0d0] bg-[#fdfffc] text-[#252e29] hover:bg-[#eaece5] transition cursor-pointer"
+        >
+          {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+        </button>
+      </div>
+
+      {/* Mobile Navigation Drawer (< 768px) */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-50 flex md:hidden bg-[#252e29]/40"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setMobileNavOpen(false)
+          }}
+        >
+          <div className="relative h-full flex bg-[#f3f4f0] shadow-xl">
+            <WorkspaceNavigation
+              activeNav={currentPage}
+              onSelectNav={navigateTo}
+            />
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation menu"
+              className="absolute top-3 right-3 p-1.5 rounded-md text-[#747f70] hover:bg-[#eaece5] hover:text-[#252e29] transition cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 1. Left Workspace Navigation (Figma 216px standard) */}
       <div className="hidden h-full md:flex">
         <WorkspaceNavigation
@@ -392,6 +473,8 @@ export default function App() {
             dashboard={dashboardMetrics}
             loading={workflowsLoading}
             error={workflowsError}
+            createError={createError}
+            onDismissCreateError={() => setCreateError('')}
             onOpenStudio={handleOpenStudioWithWorkflow}
             onCreateWorkflow={handleCreateWorkflow}
             onNavigate={navigateTo}
@@ -401,8 +484,11 @@ export default function App() {
         {currentPage === 'workflows' && (
           <WorkflowsPage 
             workflows={workflows}
+            demoMode={demoMode}
             loading={workflowsLoading}
             error={workflowsError}
+            createError={createError}
+            onDismissCreateError={() => setCreateError('')}
             onOpenStudio={handleOpenStudioWithWorkflow}
             onCreateWorkflow={handleCreateWorkflow}
             onGenerateWorkflow={handleGenerateWorkflow}

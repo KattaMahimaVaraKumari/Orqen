@@ -161,6 +161,10 @@ test('demo API enforces quotas, write limits, run limits, and blocks archive', a
     assert.equal(create.response.status, 201);
     workflowId = create.body.workflow.id;
 
+    const demoList = await request(baseUrl, '/workflows');
+    assert.equal(demoList.response.status, 200);
+    assert.equal(demoList.body.demoMode, true);
+
     const archive = await request(baseUrl, `/workflows/${workflowId}`, {
       method: 'DELETE',
       headers: { 'x-demo-mode': 'false' },

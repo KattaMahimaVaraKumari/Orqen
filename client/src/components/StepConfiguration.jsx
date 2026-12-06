@@ -68,6 +68,7 @@ export default function StepConfiguration({
   latestRun = null,
   latestRunLoading = false,
   latestRunError = '',
+  autoSaveEnabled = true,
   onClose,
   onConfigChange,
   onValidationChange,
@@ -411,10 +412,16 @@ export default function StepConfiguration({
             </p>
           )}
           {isSupported && activeTab === 'configuration' && !validationError && (
-            <div className="flex items-center gap-1.5 rounded-lg border border-[#d8e0d0] bg-[#f1f4ee] px-3 py-2 text-[10px] font-medium text-[#365a43]">
-              <Check className="h-3.5 w-3.5" />
-              Changes save automatically.
-            </div>
+            autoSaveEnabled ? (
+              <div className="flex items-center gap-1.5 rounded-lg border border-[#d8e0d0] bg-[#f1f4ee] px-3 py-2 text-[10px] font-medium text-[#365a43]">
+                <Check className="h-3.5 w-3.5" />
+                Changes save automatically.
+              </div>
+            ) : (
+              <div className="rounded-lg border border-[#e3e7df] bg-[#f7f8f5] px-3 py-2 text-[10px] font-medium text-[#576558]">
+                Draft changes stay local until you click &quot;Save workflow&quot;.
+              </div>
+            )
           )}
 
           {isAction && activeTab === 'configuration' && (

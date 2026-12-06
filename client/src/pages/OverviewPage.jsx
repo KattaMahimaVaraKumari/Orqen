@@ -1,5 +1,5 @@
 import React from 'react'
-import { Plus, CheckCircle2, XCircle, ArrowRight, Sparkles, Clock3, Loader2 } from 'lucide-react'
+import { Plus, CheckCircle2, XCircle, ArrowRight, Sparkles, Clock3, Loader2, X } from 'lucide-react'
 
 function formatTimestamp(timestamp) {
   if (!timestamp) return '—'
@@ -35,6 +35,8 @@ export default function OverviewPage({
   dashboard,
   loading = false,
   error = '',
+  createError = '',
+  onDismissCreateError,
   onOpenStudio,
   onCreateWorkflow,
   onNavigate,
@@ -110,6 +112,22 @@ export default function OverviewPage({
       </header>
 
       <div className="p-8 space-y-6 max-w-6xl w-full">
+        {createError && (
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-[#e3d5d2] bg-[#f8eeec] px-4 py-3 text-xs text-[#a8423f]">
+            <span>Could not create workflow: {createError}</span>
+            {onDismissCreateError && (
+              <button
+                type="button"
+                onClick={onDismissCreateError}
+                aria-label="Dismiss creation error"
+                className="rounded p-0.5 text-[#a8423f] hover:bg-[#f1cbc9]/50 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
         {error && (
           <div role="alert" className="rounded-lg border border-[#e3d5d2] bg-[#f8eeec] px-4 py-3 text-xs text-[#a8423f]">
             Dashboard data could not be loaded: {error}

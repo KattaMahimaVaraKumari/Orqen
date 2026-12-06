@@ -418,7 +418,11 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
     try {
       await handleGraphChange(nextGraph)
-      showToast(`Connected "${action.label}" to the ${branch} branch.`)
+      showToast(
+        workflowId
+          ? `Connected "${action.label}" to the ${branch} branch.`
+          : `Connected "${action.label}" to the ${branch} branch in draft.`
+      )
       return true
     } catch (error) {
       showToast(`Could not update the connection: ${error.message}`)
@@ -448,7 +452,11 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
     try {
       await handleGraphChange(nextGraph)
-      showToast(`Removed "${action.label}".`)
+      showToast(
+        workflowId
+          ? `Removed "${action.label}".`
+          : `Removed "${action.label}" from draft.`
+      )
     } catch (error) {
       showToast(`Could not remove "${action.label}": ${error.message}`)
     }
@@ -579,7 +587,11 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
     try {
       await handleGraphChange(nextGraph)
-      showToast(`${newNode.label} added and saved.`)
+      showToast(
+        workflowId
+          ? `${newNode.label} added and saved.`
+          : `${newNode.label} added to draft. Click "Save workflow" to persist.`
+      )
     } catch (error) {
       showToast(`Could not save ${newNode.label}: ${error.message}`)
     }
@@ -729,6 +741,10 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
 
   const handleSaveGeneratedDraft = async () => {
     if (!onPersistWorkflow || !graphRef.current || savingDraft) return
+    if (invalidConfigurationRef.current) {
+      showToast(`Fix the invalid configuration for ${selectedStep?.title || 'the selected node'} before saving.`)
+      return
+    }
     setSavingDraft(true)
     try {
       await onPersistWorkflow({
@@ -975,6 +991,7 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
             latestRun={latestRun}
             latestRunLoading={latestRunLoading}
             latestRunError={latestRunError}
+            autoSaveEnabled={Boolean(workflowId)}
             onClose={() => setShowInspector(false)}
             onConfigChange={handleNodeConfigChange}
             onValidationChange={handleConfigurationValidationChange}
