@@ -6,7 +6,6 @@ import { interruptStaleRuns, startStaleRunRecovery } from './services/executionE
 import {
   ensureWorkflowGraphs,
   migrateUntouchedDefaultConditions,
-  seedWorkflowsIfEmpty,
 } from './services/seedWorkflows.js';
 import { initializeDemoLimits } from './services/demoLimits.js';
 
@@ -14,12 +13,11 @@ const PORT = process.env.PORT || 5000;
 
 async function initializeDatabase() {
   try {
-    await seedWorkflowsIfEmpty();
     await ensureWorkflowGraphs();
     await migrateUntouchedDefaultConditions();
     await initializeDemoLimits();
   } catch (err) {
-    console.warn(`[Database] Workflow seed skipped: ${err.message}`);
+    console.warn(`[Database] Workflow initialization skipped: ${err.message}`);
   }
 
   try {

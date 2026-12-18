@@ -15,8 +15,12 @@ import {
   runCreationRateLimit,
   workflowWriteRateLimit,
 } from '../middleware/rateLimit.js';
+import { requireAuth } from '../middleware/requireAuth.js';
+import { verifyAuthOrigin } from '../middleware/csrfOrigin.js';
 
 const router = express.Router();
+
+router.use(requireAuth, verifyAuthOrigin);
 
 router.get('/', listWorkflows);
 router.post('/', workflowWriteRateLimit, createWorkflow);

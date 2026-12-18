@@ -38,7 +38,7 @@ export function createRateLimiter({
     next();
   };
 
-  const consumeDemoLimit = async (req, res, next, currentTime) => {
+  const consumePersistentLimit = async (req, res, next, currentTime) => {
     if (mongoose.connection.readyState !== 1) {
       res.status(503).json({
         success: false,
@@ -81,20 +81,27 @@ export function createRateLimiter({
 
   return (req, res, next) => {
     const currentTime = now();
-    if (!isDemoMode()) {
-      consumeMemoryLimit(req, res, next, currentTime);
+    const mustUsePersistentStore = isDemoMode() || process.env.NODE_ENV === 'production';
+    if (mustUsePersistentStore || mongoose.connection.readyState === 1) {
+      consumePersistentLimit(req, res, next, currentTime).catch(next);
       return;
     }
-    consumeDemoLimit(req, res, next, currentTime).catch(next);
+    consumeMemoryLimit(req, res, next, currentTime);
   };
 }
 
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+const userOrIpKeyGenerator = (req) => (
+  req.user?.id
+    ? `user:${req.user.id}`
+    : req.ip || req.socket?.remoteAddress || 'unknown'
+);
 
 export const aiGenerationRateLimit = createRateLimiter({
   scope: 'ai-generation',
   windowMs: FIFTEEN_MINUTES_MS,
   maxRequests: 5,
+  keyGenerator: userOrIpKeyGenerator,
   message: 'AI generation limit reached. Please try again in 15 minutes.',
 });
 
@@ -102,6 +109,7 @@ export const workflowWriteRateLimit = createRateLimiter({
   scope: 'workflow-write',
   windowMs: FIFTEEN_MINUTES_MS,
   maxRequests: 60,
+  keyGenerator: userOrIpKeyGenerator,
   message: 'Workflow change limit reached. Please try again in 15 minutes.',
 });
 
@@ -109,5 +117,20 @@ export const runCreationRateLimit = createRateLimiter({
   scope: 'run-create',
   windowMs: FIFTEEN_MINUTES_MS,
   maxRequests: 30,
+  keyGenerator: userOrIpKeyGenerator,
   message: 'Run limit reached. Please try again in 15 minutes.',
+});
+
+export const authSignupRateLimit = createRateLimiter({
+  scope: 'auth-signup',
+  windowMs: FIFTEEN_MINUTES_MS,
+  maxRequests: 5,
+  message: 'Too many signup attempts. Please try again later.',
+});
+
+export const authLoginRateLimit = createRateLimiter({
+  scope: 'auth-login',
+  windowMs: FIFTEEN_MINUTES_MS,
+  maxRequests: 10,
+  message: 'Too many login attempts. Please try again later.',
 });

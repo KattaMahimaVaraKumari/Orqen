@@ -74,19 +74,23 @@ const STARTER_WORKFLOWS = [
 ];
 
 /**
- * Insert the six starter workflows once. Later saves are left untouched.
+ * Insert the six starter workflows for a specific owner when they have none.
  * Timestamps are staggered so the original list order matches "newest first".
  */
-export async function seedWorkflowsIfEmpty() {
-  const count = await Workflow.countDocuments();
+export async function seedWorkflowsIfEmpty(ownerId) {
+  if (!ownerId) {
+    throw new Error('ownerId is required to seed starter workflows.');
+  }
+  const count = await Workflow.countDocuments({ owner: ownerId });
   if (count > 0) {
-    console.log(`[Database] Workflows already present (${count}). Skipping seed.`);
+    console.log(`[Database] Workflows already present for user (${count}). Skipping seed.`);
     return;
   }
 
   const now = Date.now();
   const docs = STARTER_WORKFLOWS.map((workflow, index) => ({
     ...workflow,
+    owner: ownerId,
     createdAt: new Date(now - index * 1000),
     updatedAt: new Date(now - index * 1000),
   }));

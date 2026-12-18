@@ -5,6 +5,7 @@ import mongoose from 'mongoose';
 import { once } from 'node:events';
 
 process.env.DEMO_MODE = 'true';
+process.env.CORS_ORIGIN = 'http://localhost:5173';
 process.env.DEMO_DATABASE_NAME = `orqen_demo_security_test_${process.pid}`;
 process.env.MONGO_URI = `mongodb://localhost:27017/${process.env.DEMO_DATABASE_NAME}`;
 process.env.SARVAM_API_KEY = 'test-sarvam-key';
@@ -31,6 +32,14 @@ const [
   import('../src/middleware/rateLimit.js'),
 ]);
 
+const TEST_ORIGIN = 'http://localhost:5173';
+
+function extractCookie(response) {
+  const header = response.headers.get('set-cookie');
+  const match = header?.match(/(orqen_session=[^;]+)/);
+  return match ? match[1] : null;
+}
+
 async function listen(targetApp) {
   const server = targetApp.listen(0);
   await once(server, 'listening');
@@ -40,9 +49,17 @@ async function listen(targetApp) {
   };
 }
 
-async function request(baseUrl, path, options = {}) {
-  const response = await fetch(`${baseUrl}${path}`, options);
-  return { response, body: await response.json() };
+async function request(baseUrl, path, { cookie, headers = {}, ...options } = {}) {
+  const reqHeaders = {
+    Origin: TEST_ORIGIN,
+    ...headers,
+  };
+  if (cookie) reqHeaders.Cookie = cookie;
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: reqHeaders,
+  });
+  return { response, body: await response.json(), cookie: extractCookie(response) };
 }
 
 test('demo mode is server-controlled and requires the configured dedicated database', () => {
@@ -153,15 +170,28 @@ test('demo API enforces quotas and write/run limits', async () => {
       await new Promise((resolve) => limiterServer.server.close(resolve));
     }
 
+    const demoSignup = await request(baseUrl, '/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Demo Security User',
+        email: 'demo-security@example.com',
+        password: 'DemoSecurityPassword123!',
+      }),
+    });
+    assert.equal(demoSignup.response.status, 201);
+    const cookie = demoSignup.cookie;
+
     const create = await request(baseUrl, '/workflows', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Public demo workflow' }),
     });
     assert.equal(create.response.status, 201);
     workflowId = create.body.workflow.id;
 
-    const demoList = await request(baseUrl, '/workflows');
+    const demoList = await request(baseUrl, '/workflows', { cookie });
     assert.equal(demoList.response.status, 200);
     assert.equal(demoList.body.demoMode, true);
 
@@ -169,6 +199,7 @@ test('demo API enforces quotas and write/run limits', async () => {
     unsupportedAction.nodes[2].config.handler = 'real.slack.send';
     const rejectedGraph = await request(baseUrl, `/workflows/${workflowId}/graph`, {
       method: 'PUT',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(unsupportedAction),
     });
@@ -182,6 +213,7 @@ test('demo API enforces quotas and write/run limits', async () => {
     const workflowCountBefore = await Workflow.countDocuments();
     const workflowQuota = await request(baseUrl, '/workflows', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json', 'x-demo-mode': 'false' },
       body: JSON.stringify({ name: 'Over quota workflow' }),
     });
@@ -196,6 +228,7 @@ test('demo API enforces quotas and write/run limits', async () => {
     for (let index = 0; index < 57; index += 1) {
       const update = await request(baseUrl, `/workflows/${workflowId}`, {
         method: 'PUT',
+        cookie,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: `Updated demo workflow ${index}` }),
       });
@@ -203,6 +236,7 @@ test('demo API enforces quotas and write/run limits', async () => {
     }
     const writeRateLimited = await request(baseUrl, `/workflows/${workflowId}`, {
       method: 'PUT',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Write limit exceeded' }),
     });
@@ -215,6 +249,7 @@ test('demo API enforces quotas and write/run limits', async () => {
     );
     const runQuota = await request(baseUrl, `/workflows/${workflowId}/runs`, {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
@@ -225,6 +260,7 @@ test('demo API enforces quotas and write/run limits', async () => {
     for (let index = 0; index < 28; index += 1) {
       const run = await request(baseUrl, `/workflows/${workflowId}/runs`, {
         method: 'POST',
+        cookie,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({}),
       });
@@ -232,12 +268,14 @@ test('demo API enforces quotas and write/run limits', async () => {
     }
     const finalAllowedRun = await request(baseUrl, `/workflows/${workflowId}/runs`, {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
     assert.equal(finalAllowedRun.response.status, 201);
     const runRateLimited = await request(baseUrl, `/workflows/${workflowId}/runs`, {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
@@ -279,18 +317,31 @@ test('AI generation is rate limited before any provider request', async () => {
           }],
         }),
       };
-      console.info = (message) => logs.push(message);
-      console.warn = (message) => logs.push(message);
-      console.error = (message) => logs.push(message);
     }
     return nativeFetch(url, options);
   };
+  console.info = (message) => logs.push(message);
+  console.warn = (message) => logs.push(message);
+  console.error = (message) => logs.push(message);
 
   const { server, baseUrl: rootUrl } = await listen(app);
   try {
+    const signup = await request(`${rootUrl}/api`, '/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'AI Demo Limit User',
+        email: 'ai-demo-limit@example.com',
+        password: 'AiDemoPassword123!',
+      }),
+    });
+    assert.equal(signup.response.status, 201);
+    const cookie = signup.cookie;
+
     for (let index = 0; index < 5; index += 1) {
       const generated = await request(`${rootUrl}/api`, '/workflows/generate', {
         method: 'POST',
+        cookie,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ description: `Safe test request ${index}` }),
       });
@@ -298,6 +349,7 @@ test('AI generation is rate limited before any provider request', async () => {
     }
     const limited = await request(`${rootUrl}/api`, '/workflows/generate', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ description: 'Must not reach provider' }),
     });

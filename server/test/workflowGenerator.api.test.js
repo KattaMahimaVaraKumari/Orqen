@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { once } from 'node:events';
+import mongoose from 'mongoose';
 import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
 
 process.env.DEMO_MODE = 'false';
+process.env.CORS_ORIGIN = 'http://localhost:5173';
 process.env.SARVAM_API_KEY = 'test-sarvam-key';
+process.env.MONGO_URI = `mongodb://localhost:27017/orqen_generator_api_test_${process.pid}`;
 const [{ default: app }] = await Promise.all([import('../src/app.js')]);
 
 test('workflow generation endpoint validates requests and returns only validated mock output', async () => {
+  await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
   const nativeFetch = globalThis.fetch;
   const originalInfo = console.info;
   const originalWarn = console.warn;
@@ -44,10 +48,32 @@ test('workflow generation endpoint validates requests and returns only validated
   const server = app.listen(0);
   try {
     await once(server, 'listening');
-    const baseUrl = `http://127.0.0.1:${server.address().port}/api/workflows/generate`;
+    const apiRoot = `http://127.0.0.1:${server.address().port}/api`;
+    const signupRes = await nativeFetch(`${apiRoot}/auth/signup`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'http://localhost:5173',
+      },
+      body: JSON.stringify({
+        name: 'AI Tester',
+        email: 'ai-tester@example.com',
+        password: 'GeneratorPassword123!',
+      }),
+    });
+    assert.equal(signupRes.status, 201);
+    const cookieMatch = signupRes.headers.get('set-cookie')?.match(/(orqen_session=[^;]+)/);
+    assert.ok(cookieMatch);
+    const cookie = cookieMatch[1];
+
+    const baseUrl = `${apiRoot}/workflows/generate`;
     const post = (body) => nativeFetch(baseUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'http://localhost:5173',
+        Cookie: cookie,
+      },
       body: JSON.stringify(body),
     });
 
@@ -90,8 +116,10 @@ test('workflow generation endpoint validates requests and returns only validated
     console.info = originalInfo;
     console.warn = originalWarn;
     console.error = originalError;
+    await mongoose.connection.dropDatabase();
     await new Promise((resolve, reject) => {
       server.close((error) => (error ? reject(error) : resolve()));
     });
+    await mongoose.disconnect();
   }
 });

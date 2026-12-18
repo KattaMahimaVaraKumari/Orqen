@@ -41,6 +41,7 @@ async function withDatabase(callback) {
 
 function createRunningRun(workflow, startedAt, nodes = []) {
   return Run.create({
+    owner: workflow.owner,
     workflow: workflow._id,
     workflowName: workflow.name,
     status: 'running',
@@ -534,7 +535,9 @@ test('dynamic placeholders resolve safely to empty strings when referencing skip
 test('saved runs keep workflow execution counts and interrupted runs are closed', async () => {
   await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
   try {
+    const owner = new mongoose.Types.ObjectId();
     const workflow = await Workflow.create({
+      owner,
       name: 'Deployment guardian',
       executions: 894,
       lastRun: '2m ago',
@@ -559,6 +562,7 @@ test('saved runs keep workflow execution counts and interrupted runs are closed'
     assert.equal(stored.workflowName, 'Deployment guardian');
 
     const stale = await Run.create({
+      owner: workflow.owner,
       workflow: workflow._id,
       workflowName: workflow.name,
       status: 'running',
@@ -588,6 +592,7 @@ test('saved runs keep workflow execution counts and interrupted runs are closed'
       value: 'production',
     };
     const untouched = await Workflow.create({
+      owner,
       name: 'Untouched legacy graph',
       executions: 42,
       graph: legacy,
@@ -599,6 +604,7 @@ test('saved runs keep workflow execution counts and interrupted runs are closed'
       { timestamps: false }
     );
     const customized = await Workflow.create({
+      owner,
       name: 'Customized legacy graph',
       executions: 7,
       graph: {
@@ -643,6 +649,7 @@ test('saved runs keep workflow execution counts and interrupted runs are closed'
 test('startup recovery interrupts only stale runs and closes active node records', async () => {
   await withDatabase(async () => {
     const workflow = await Workflow.create({
+      owner: new mongoose.Types.ObjectId(),
       name: 'Recovery threshold test',
       graph: createDefaultWorkflowGraph(),
     });
@@ -676,6 +683,7 @@ test('startup recovery interrupts only stale runs and closes active node records
 test('recovery excludes a run actively executing in this process', async () => {
   await withDatabase(async () => {
     const workflow = await Workflow.create({
+      owner: new mongoose.Types.ObjectId(),
       name: 'Active run exclusion test',
       graph: createDefaultWorkflowGraph(),
     });
@@ -724,6 +732,7 @@ test('recovery excludes a run actively executing in this process', async () => {
 test('recovery does not overwrite a terminal status changed before its atomic update', async () => {
   await withDatabase(async () => {
     const workflow = await Workflow.create({
+      owner: new mongoose.Types.ObjectId(),
       name: 'Recovery status race test',
       graph: createDefaultWorkflowGraph(),
     });
@@ -750,6 +759,7 @@ test('recovery does not overwrite a terminal status changed before its atomic up
 test('periodic recovery logs a failed sweep, retries, and stops cleanly', async () => {
   await withDatabase(async () => {
     const workflow = await Workflow.create({
+      owner: new mongoose.Types.ObjectId(),
       name: 'Periodic recovery retry test',
       graph: createDefaultWorkflowGraph(),
     });

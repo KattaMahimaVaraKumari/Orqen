@@ -36,6 +36,11 @@ const workflowGraphSchema = new mongoose.Schema(
 
 const workflowSchema = new mongoose.Schema(
   {
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
     name: {
       type: String,
       required: true,
@@ -98,5 +103,7 @@ const workflowSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+workflowSchema.index({ owner: 1, deletedAt: 1, archivedAt: 1, updatedAt: -1, _id: 1 });
 
 export default mongoose.model('Workflow', workflowSchema);

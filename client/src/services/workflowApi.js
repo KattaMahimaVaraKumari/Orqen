@@ -1,25 +1,10 @@
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-  })
+import { apiRequest } from './apiClient.js'
 
-  let data
-  try {
-    data = await response.json()
-  } catch {
-    data = null
-  }
-  if (!response.ok) {
-    throw new Error(data?.message || `Request failed (${response.status})`)
-  }
-  if (!data) {
-    throw new Error('The server returned an invalid response')
-  }
-  return data
+function request(path, options = {}) {
+  return apiRequest(path, {
+    ...options,
+    notifyOnUnauthorized: true,
+  })
 }
 
 export function listWorkflows() {

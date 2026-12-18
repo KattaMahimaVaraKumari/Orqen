@@ -307,6 +307,9 @@ export function executeGraph(graphInput, triggerInput = DEFAULT_TRIGGER_PAYLOAD,
 }
 
 export async function executeSavedWorkflow(workflow, triggerInput = DEFAULT_TRIGGER_PAYLOAD) {
+  if (!workflow?.owner) {
+    throw new Error('Workflow owner is required for execution');
+  }
   const startedAt = new Date();
   let storedInput = {};
   try {
@@ -314,6 +317,7 @@ export async function executeSavedWorkflow(workflow, triggerInput = DEFAULT_TRIG
   } catch (err) {
     storedInput = {};
     const run = await Run.create({
+      owner: workflow.owner,
       workflow: workflow._id,
       workflowName: workflow.name,
       status: 'failed',
@@ -327,6 +331,7 @@ export async function executeSavedWorkflow(workflow, triggerInput = DEFAULT_TRIG
   }
 
   const run = await Run.create({
+    owner: workflow.owner,
     workflow: workflow._id,
     workflowName: workflow.name,
     status: 'running',
@@ -356,12 +361,15 @@ export async function executeSavedWorkflow(workflow, triggerInput = DEFAULT_TRIG
   }
 }
 
-export async function interruptStaleRuns(now = new Date()) {
+export async function interruptStaleRuns(now = new Date(), { ownerId } = {}) {
   const cutoff = new Date(now.getTime() - STALE_RUN_THRESHOLD_MS);
   const filter = {
     status: 'running',
     startedAt: { $lt: cutoff },
   };
+  if (ownerId) {
+    filter.owner = ownerId;
+  }
   const excludedIds = [...activeRunIds];
   if (excludedIds.length > 0) {
     filter._id = { $nin: excludedIds };

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Menu, X } from 'lucide-react'
+import { AlertCircle, Loader2, Menu, X } from 'lucide-react'
 import WorkspaceNavigation from './components/WorkspaceNavigation'
 import WorkflowStudio from './pages/WorkflowStudio'
 import OverviewPage from './pages/OverviewPage'
@@ -8,6 +8,11 @@ import RunsPage from './pages/RunsPage'
 import ConnectionsPage from './pages/ConnectionsPage'
 import TemplatesPage from './pages/TemplatesPage'
 import SettingsPage from './pages/SettingsPage'
+import LoginPage from './pages/LoginPage'
+import SignupPage from './pages/SignupPage'
+import { useAuth } from './context/AuthContext'
+import { ApiError } from './services/apiClient'
+import { parseAppLocation, resolveProtectedRedirect } from './services/authApi'
 import {
   listWorkflows,
   getWorkflow,
@@ -17,8 +22,6 @@ import {
   toStudioWorkflow,
   sortWorkflows,
 } from './services/workflowApi'
-
-const VALID_PAGES = ['studio', 'overview', 'workflows', 'runs', 'connections', 'templates', 'settings']
 
 const PAGE_LABELS = {
   studio: 'Studio',
@@ -36,31 +39,59 @@ const EMPTY_STUDIO = {
   intentText: 'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.',
 }
 
+function getInitialLocationState() {
+  const parsed = parseAppLocation(
+    window.location.pathname,
+    window.location.search,
+    window.location.hash
+  )
+  return parsed
+}
+
 function getPageFromUrl() {
-  const path = window.location.pathname.replace(/^\/+/, '').split('/')[0]
-  if (VALID_PAGES.includes(path)) {
-    return path
-  }
-  // Also check hash fallback
-  const hash = window.location.hash.replace(/^#\/?/, '').split('/')[0]
-  if (VALID_PAGES.includes(hash)) {
-    return hash
-  }
-  return 'studio'
+  return getInitialLocationState().page
 }
 
 function getWorkflowIdFromUrl() {
-  return new URLSearchParams(window.location.search).get('workflowId')
+  return getInitialLocationState().workflowId
+}
+
+function parseAppUrl(url) {
+  const parsedUrl = new URL(url, window.location.origin)
+  return parseAppLocation(parsedUrl.pathname, parsedUrl.search, parsedUrl.hash)
 }
 
 export default function App() {
+  const {
+    status: authStatus,
+    sessionError,
+    sessionNotice,
+    retrySessionCheck,
+    clearSessionNotice,
+    login,
+    signup,
+    logout,
+  } = useAuth()
+  const initialLocationRef = useRef(null)
+  if (initialLocationRef.current === null) {
+    initialLocationRef.current = getInitialLocationState()
+  }
+  const intendedDestinationRef = useRef(
+    initialLocationRef.current.kind === 'protected'
+      ? initialLocationRef.current.fullPath
+      : null
+  )
+  const [authPage, setAuthPage] = useState(() =>
+    initialLocationRef.current.kind === 'auth' ? initialLocationRef.current.page : 'login'
+  )
+  const [loggingOut, setLoggingOut] = useState(false)
   const [currentPage, setCurrentPage] = useState(getPageFromUrl)
   const [selectedWorkflowId, setSelectedWorkflowId] = useState(getWorkflowIdFromUrl)
   const [draftWorkflow, setDraftWorkflow] = useState(EMPTY_STUDIO)
   const [workflows, setWorkflows] = useState([])
   const [dashboardMetrics, setDashboardMetrics] = useState(null)
   const [demoMode, setDemoMode] = useState(false)
-  const [workflowsLoading, setWorkflowsLoading] = useState(true)
+  const [workflowsLoading, setWorkflowsLoading] = useState(false)
   const [workflowsError, setWorkflowsError] = useState('')
   const [createError, setCreateError] = useState('')
   const [creating, setCreating] = useState(false)
@@ -71,7 +102,23 @@ export default function App() {
   const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedWorkflowId)
   const currentWorkflow = selectedWorkflow ? toStudioWorkflow(selectedWorkflow) : draftWorkflow
 
-  const refreshWorkflows = async (initial = false) => {
+  const resetWorkspaceState = () => {
+    workflowRequestVersionRef.current += 1
+    studioOpenRequestVersionRef.current += 1
+    setWorkflows([])
+    setDashboardMetrics(null)
+    setDemoMode(false)
+    setWorkflowsLoading(false)
+    setWorkflowsError('')
+    setCreateError('')
+    setCreating(false)
+    setMobileNavOpen(false)
+    setUnavailableWorkflow(null)
+    setSelectedWorkflowId(null)
+    setDraftWorkflow(EMPTY_STUDIO)
+  }
+
+  const refreshWorkflows = async (initial = false, requestedWorkflowIdOverride = undefined) => {
     const requestVersion = ++workflowRequestVersionRef.current
     if (initial) setWorkflowsLoading(true)
     try {
@@ -83,7 +130,10 @@ export default function App() {
       setDemoMode(Boolean(data.demoMode))
       setWorkflowsError('')
       if (initial) {
-        const requestedId = getWorkflowIdFromUrl()
+        const requestedId =
+          requestedWorkflowIdOverride !== undefined
+            ? requestedWorkflowIdOverride
+            : getWorkflowIdFromUrl()
         if (requestedId && !nextWorkflows.some((workflow) => workflow.id === requestedId)) {
           setSelectedWorkflowId(null)
           handleOpenStudioWithWorkflow({ id: requestedId, name: 'Workflow' }, false)
@@ -96,10 +146,18 @@ export default function App() {
         }
       }
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        return
+      }
       if (requestVersion === workflowRequestVersionRef.current) {
         setWorkflowsError(err.message || 'Could not load workflows')
         setDashboardMetrics(null)
-        const requestedId = initial ? getWorkflowIdFromUrl() : null
+        const requestedId =
+          initial
+            ? (requestedWorkflowIdOverride !== undefined
+              ? requestedWorkflowIdOverride
+              : getWorkflowIdFromUrl())
+            : null
         if (requestedId) {
           setSelectedWorkflowId(null)
           handleOpenStudioWithWorkflow({ id: requestedId, name: 'Workflow' }, false)
@@ -115,9 +173,43 @@ export default function App() {
   // Synchronize browser history and popstate for back/forward buttons
   useEffect(() => {
     const handlePopState = () => {
-      const page = getPageFromUrl()
+      if (authStatus === 'loading') return
+
+      const resolved = resolveProtectedRedirect({
+        authStatus,
+        pathname: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
+        intendedDestination: intendedDestinationRef.current,
+      })
+
+      if (authStatus === 'unauthenticated') {
+        if (resolved.action === 'redirect') {
+          intendedDestinationRef.current = resolved.nextIntendedDestination
+          setAuthPage('login')
+          window.history.replaceState({ authPage: 'login' }, '', '/login')
+        } else {
+          setAuthPage(resolved.parsed.page)
+        }
+        return
+      }
+
+      if (resolved.action === 'redirect') {
+        const targetParsed = parseAppUrl(resolved.targetUrl)
+        intendedDestinationRef.current = null
+        window.history.replaceState(
+          { page: targetParsed.page, workflowId: targetParsed.workflowId },
+          '',
+          resolved.targetUrl
+        )
+        setCurrentPage(targetParsed.page)
+        setSelectedWorkflowId(targetParsed.workflowId)
+        return
+      }
+
+      const page = resolved.parsed.page
       setCurrentPage(page)
-      const requestedId = getWorkflowIdFromUrl()
+      const requestedId = resolved.parsed.workflowId
       if (page === 'studio' && requestedId) {
         handleOpenStudioWithWorkflow({ id: requestedId, name: 'Workflow' }, false)
         return
@@ -133,14 +225,56 @@ export default function App() {
     }
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
-  }, [workflows])
+  }, [authStatus, workflows])
 
   useEffect(() => {
-    refreshWorkflows(true)
+    if (authStatus === 'loading') return undefined
+
+    const resolved = resolveProtectedRedirect({
+      authStatus,
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash,
+      intendedDestination: intendedDestinationRef.current,
+    })
+
+    if (authStatus === 'unauthenticated') {
+      resetWorkspaceState()
+      if (resolved.action === 'redirect') {
+        intendedDestinationRef.current = resolved.nextIntendedDestination
+        setAuthPage('login')
+        window.history.replaceState({ authPage: 'login' }, '', '/login')
+      } else {
+        setAuthPage(resolved.parsed.page)
+      }
+      return undefined
+    }
+
+    let initialWorkflowId = resolved.parsed.workflowId
+    if (resolved.action === 'redirect') {
+      const targetUrl = resolved.targetUrl || '/'
+      const targetParsed = parseAppUrl(targetUrl)
+      intendedDestinationRef.current = null
+      initialWorkflowId = targetParsed.workflowId
+      window.history.replaceState(
+        { page: targetParsed.page, workflowId: targetParsed.workflowId },
+        '',
+        targetUrl
+      )
+      setCurrentPage(targetParsed.page)
+      setSelectedWorkflowId(targetParsed.workflowId)
+    } else {
+      setCurrentPage(resolved.parsed.page)
+      if (resolved.parsed.workflowId) {
+        setSelectedWorkflowId(resolved.parsed.workflowId)
+      }
+    }
+
+    refreshWorkflows(true, initialWorkflowId)
     return () => {
       workflowRequestVersionRef.current += 1
     }
-  }, [])
+  }, [authStatus])
 
   useEffect(() => {
     const viewport = window.matchMedia('(min-width: 768px)')
@@ -362,6 +496,86 @@ export default function App() {
     return data.workflow
   }
 
+  const navigateToAuthPage = (page) => {
+    clearSessionNotice()
+    setAuthPage(page)
+    const nextUrl = `/${page}`
+    if (window.location.pathname !== nextUrl) {
+      window.history.pushState({ authPage: page }, '', nextUrl)
+    }
+  }
+
+  const handleLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
+    try {
+      await logout()
+    } catch {
+      // Local sign-out still continues. Login shows a notice when the server
+      // could not confirm that the session was revoked.
+    } finally {
+      intendedDestinationRef.current = null
+      resetWorkspaceState()
+      setAuthPage('login')
+      if (window.location.pathname !== '/login') {
+        window.history.pushState({ authPage: 'login' }, '', '/login')
+      }
+      setLoggingOut(false)
+    }
+  }
+
+  if (authStatus === 'loading') {
+    return (
+      <div className="min-h-screen w-full bg-[#f7f8f5] flex flex-col items-center justify-center px-4 font-sans antialiased">
+        <div className="w-full max-w-[400px] bg-[#fdfffc] border border-[#d8e0d0] rounded-lg shadow-xs p-6 text-center">
+          <div className="w-9 h-9 mx-auto rounded-md bg-[#365a43] text-[#fdfffc] flex items-center justify-center font-semibold text-sm mb-3">
+            O
+          </div>
+          {sessionError ? (
+            <>
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#a8423f] mb-2">
+                <AlertCircle className="w-4 h-4" />
+                <span>Session verification unavailable</span>
+              </div>
+              <p className="text-xs text-[#576558] mb-4">{sessionError}</p>
+              <button
+                type="button"
+                onClick={retrySessionCheck}
+                className="w-full min-h-9 rounded-md bg-[#365a43] px-4 py-2 text-xs font-medium text-[#fdfffc] hover:bg-[#2b4935] transition cursor-pointer"
+              >
+                Retry
+              </button>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <Loader2 className="w-5 h-5 text-[#365a43] animate-spin" />
+              <p className="text-sm font-medium text-[#252e29]">Checking your session...</p>
+              <p className="text-xs text-[#747f70]">Preparing your Orqen workspace</p>
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  if (authStatus === 'unauthenticated') {
+    if (authPage === 'signup') {
+      return (
+        <SignupPage
+          onSignup={signup}
+          onNavigateToLogin={() => navigateToAuthPage('login')}
+        />
+      )
+    }
+    return (
+      <LoginPage
+        onLogin={login}
+        onNavigateToSignup={() => navigateToAuthPage('signup')}
+        notice={sessionNotice}
+      />
+    )
+  }
+
   const navigationProps = {
     activeNav: currentPage,
     onSelectNav: navigateTo,
@@ -373,6 +587,8 @@ export default function App() {
     onOpenWorkflow: handleOpenStudioWithWorkflow,
     onCreateWorkflow: handleCreateWorkflow,
     creatingWorkflow: creating,
+    onLogout: handleLogout,
+    loggingOut,
   }
 
   return (

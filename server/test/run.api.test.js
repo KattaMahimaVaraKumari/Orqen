@@ -3,6 +3,7 @@ import test from 'node:test';
 import mongoose from 'mongoose';
 
 process.env.DEMO_MODE = 'false';
+process.env.CORS_ORIGIN = 'http://localhost:5173';
 process.env.MONGO_URI = `mongodb://localhost:27017/orqen_run_api_test_${process.pid}`;
 
 const [{ default: app }, { default: Workflow }, { default: Run }] = await Promise.all([
@@ -11,10 +12,26 @@ const [{ default: app }, { default: Workflow }, { default: Run }] = await Promis
   import('../src/models/run.model.js'),
 ]);
 
-async function request(baseUrl, path, options) {
-  const response = await fetch(`${baseUrl}${path}`, options);
+const TEST_ORIGIN = 'http://localhost:5173';
+
+function extractCookie(response) {
+  const header = response.headers.get('set-cookie');
+  const match = header?.match(/(orqen_session=[^;]+)/);
+  return match ? match[1] : null;
+}
+
+async function request(baseUrl, path, { cookie, headers = {}, ...options } = {}) {
+  const reqHeaders = {
+    Origin: TEST_ORIGIN,
+    ...headers,
+  };
+  if (cookie) reqHeaders.Cookie = cookie;
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: reqHeaders,
+  });
   const body = await response.json();
-  return { response, body };
+  return { response, body, cookie: extractCookie(response) };
 }
 
 test('Run API: lifecycle, execution, filtering, validation, and execution-count preservation', async () => {
@@ -29,9 +46,23 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
   const createdWorkflowIds = [];
 
   try {
+    const signup = await request(baseUrl, '/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Run Tester',
+        email: 'run-tester@example.com',
+        password: 'RunPassword123!',
+      }),
+    });
+    assert.equal(signup.response.status, 201);
+    const cookie = signup.cookie;
+    const ownerId = new mongoose.Types.ObjectId(signup.body.user.id);
+
     // 1. Create a test workflow with default graph
     const createRes = await request(baseUrl, '/workflows', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Guardian Test Workflow',
@@ -47,6 +78,7 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
     // 2. Start a run with default trigger input
     const defaultRunRes = await request(baseUrl, `/workflows/${workflowId}/runs`, {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
@@ -74,6 +106,7 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
     // 3. Start a second run with custom non-matching input (state == 'success')
     const nonMatchRes = await request(baseUrl, `/workflows/${workflowId}/runs`, {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         triggerInput: {
@@ -94,13 +127,14 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
     assert.equal(skippedLinear.status, 'skipped');
 
     // 4. Confirm workflow execution counts remain completely unchanged
-    const workflowCheck = await request(baseUrl, `/workflows/${workflowId}`);
+    const workflowCheck = await request(baseUrl, `/workflows/${workflowId}`, { cookie });
     assert.equal(workflowCheck.response.status, 200);
     assert.equal(workflowCheck.body.workflow.executions, 42);
 
     // 5. Test invalid and missing workflow IDs on start run
     const invalidWfRes = await request(baseUrl, '/workflows/not-a-valid-id/runs', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
@@ -109,6 +143,7 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
 
     const missingWfRes = await request(baseUrl, '/workflows/000000000000000000000000/runs', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
@@ -117,13 +152,14 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
 
     const invalidInputRes = await request(baseUrl, `/workflows/${workflowId}/runs`, {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ triggerInput: 'not-an-object' }),
     });
     assert.equal(invalidInputRes.response.status, 400);
 
     // 6. Retrieve run details (GET /api/runs/:id)
-    const getRunRes = await request(baseUrl, `/runs/${defaultRun.id}`);
+    const getRunRes = await request(baseUrl, `/runs/${defaultRun.id}`, { cookie });
     assert.equal(getRunRes.response.status, 200);
     assert.equal(getRunRes.body.success, true);
     assert.equal(getRunRes.body.run.id, defaultRun.id);
@@ -133,17 +169,18 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
     assert.deepEqual(getRunRes.body.run.triggerInput, defaultRun.triggerInput);
 
     // 7. Invalid and missing run IDs
-    const invalidRunRes = await request(baseUrl, '/runs/not-valid-id');
+    const invalidRunRes = await request(baseUrl, '/runs/not-valid-id', { cookie });
     assert.equal(invalidRunRes.response.status, 400);
     assert.equal(invalidRunRes.body.success, false);
 
-    const missingRunRes = await request(baseUrl, '/runs/000000000000000000000000');
+    const missingRunRes = await request(baseUrl, '/runs/000000000000000000000000', { cookie });
     assert.equal(missingRunRes.response.status, 404);
     assert.equal(missingRunRes.body.success, false);
 
     // 8. Create a second workflow and another run to verify filtering
     const createRes2 = await request(baseUrl, '/workflows', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: 'Second Workflow' }),
     });
@@ -153,6 +190,7 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
 
     const wf2RunRes = await request(baseUrl, `/workflows/${workflowId2}/runs`, {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),
     });
@@ -160,7 +198,7 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
     const wf2Run = wf2RunRes.body.run;
 
     // 9. List runs in descending start-time order (GET /api/runs)
-    const listRes = await request(baseUrl, '/runs');
+    const listRes = await request(baseUrl, '/runs', { cookie });
     assert.equal(listRes.response.status, 200);
     assert.equal(listRes.body.success, true);
     assert.ok(Array.isArray(listRes.body.runs));
@@ -180,35 +218,36 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
     }
 
     // 10. Filter by workflowId
-    const filteredWf1 = await request(baseUrl, `/runs?workflowId=${workflowId}`);
+    const filteredWf1 = await request(baseUrl, `/runs?workflowId=${workflowId}`, { cookie });
     assert.equal(filteredWf1.response.status, 200);
     assert.equal(filteredWf1.body.runs.length, 2);
     assert.ok(filteredWf1.body.runs.every((r) => r.workflowId === workflowId));
 
-    const filteredWf2 = await request(baseUrl, `/runs?workflowId=${workflowId2}`);
+    const filteredWf2 = await request(baseUrl, `/runs?workflowId=${workflowId2}`, { cookie });
     assert.equal(filteredWf2.response.status, 200);
     assert.equal(filteredWf2.body.runs.length, 1);
     assert.equal(filteredWf2.body.runs[0].id, wf2Run.id);
 
-    const invalidWfFilter = await request(baseUrl, '/runs?workflowId=bad-id');
+    const invalidWfFilter = await request(baseUrl, '/runs?workflowId=bad-id', { cookie });
     assert.equal(invalidWfFilter.response.status, 400);
 
     // 11. Limit validation and maximum limit
-    const limitRes = await request(baseUrl, '/runs?limit=1');
+    const limitRes = await request(baseUrl, '/runs?limit=1', { cookie });
     assert.equal(limitRes.response.status, 200);
     assert.equal(limitRes.body.runs.length, 1);
 
-    const zeroLimitRes = await request(baseUrl, '/runs?limit=0');
+    const zeroLimitRes = await request(baseUrl, '/runs?limit=0', { cookie });
     assert.equal(zeroLimitRes.response.status, 400);
 
-    const negativeLimitRes = await request(baseUrl, '/runs?limit=-5');
+    const negativeLimitRes = await request(baseUrl, '/runs?limit=-5', { cookie });
     assert.equal(negativeLimitRes.response.status, 400);
 
-    const exceedLimitRes = await request(baseUrl, '/runs?limit=101');
+    const exceedLimitRes = await request(baseUrl, '/runs?limit=101', { cookie });
     assert.equal(exceedLimitRes.response.status, 400);
 
     const failedRunStartedAt = new Date(Date.now() + 1000);
     await Run.create({
+      owner: ownerId,
       workflow: workflowId,
       workflowName: 'Guardian Test Workflow',
       status: 'failed',
@@ -218,7 +257,7 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
       nodes: [],
       error: 'Test failure summary',
     });
-    const workflowListRes = await request(baseUrl, '/workflows');
+    const workflowListRes = await request(baseUrl, '/workflows', { cookie });
     assert.equal(workflowListRes.response.status, 200);
     const workflowSummary = workflowListRes.body.workflows.find((workflow) => workflow.id === workflowId);
     const secondWorkflowSummary = workflowListRes.body.workflows.find((workflow) => workflow.id === workflowId2);

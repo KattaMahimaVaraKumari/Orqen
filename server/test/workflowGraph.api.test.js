@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
 
 process.env.DEMO_MODE = 'false';
+process.env.CORS_ORIGIN = 'http://localhost:5173';
 process.env.MONGO_URI = `mongodb://localhost:27017/orqen_graph_test_${process.pid}`;
 
 const [{ default: app }, { default: Workflow }, { ensureWorkflowGraphs }] = await Promise.all([
@@ -12,10 +13,26 @@ const [{ default: app }, { default: Workflow }, { ensureWorkflowGraphs }] = awai
   import('../src/services/seedWorkflows.js'),
 ]);
 
-async function request(baseUrl, path, options) {
-  const response = await fetch(`${baseUrl}${path}`, options);
+const TEST_ORIGIN = 'http://localhost:5173';
+
+function extractCookie(response) {
+  const header = response.headers.get('set-cookie');
+  const match = header?.match(/(orqen_session=[^;]+)/);
+  return match ? match[1] : null;
+}
+
+async function request(baseUrl, path, { cookie, headers = {}, ...options } = {}) {
+  const reqHeaders = {
+    Origin: TEST_ORIGIN,
+    ...headers,
+  };
+  if (cookie) reqHeaders.Cookie = cookie;
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: reqHeaders,
+  });
   const body = await response.json();
-  return { response, body };
+  return { response, body, cookie: extractCookie(response) };
 }
 
 test('workflow graph API saves and reloads independent workflow graphs', async () => {
@@ -30,9 +47,22 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
   const workflowIds = [];
 
   try {
+    const signup = await request(baseUrl, '/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Graph Tester',
+        email: 'graph-tester@example.com',
+        password: 'GraphPassword123!',
+      }),
+    });
+    assert.equal(signup.response.status, 201);
+    const cookie = signup.cookie;
+
     for (const name of ['Graph persistence test one', 'Graph persistence test two']) {
       const { response, body } = await request(baseUrl, '/workflows', {
         method: 'POST',
+        cookie,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name }),
       });
@@ -50,13 +80,14 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     for (const [id, graph] of [[workflowIds[0], graphOne], [workflowIds[1], graphTwo]]) {
       const saved = await request(baseUrl, `/workflows/${id}/graph`, {
         method: 'PUT',
+        cookie,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(graph),
       });
       assert.equal(saved.response.status, 200);
       assert.deepEqual(saved.body.graph.nodes[0].config, graph.nodes[0].config);
 
-      const loaded = await request(baseUrl, `/workflows/${id}/graph`);
+      const loaded = await request(baseUrl, `/workflows/${id}/graph`, { cookie });
       assert.equal(loaded.response.status, 200);
       assert.deepEqual(loaded.body.graph, graph);
     }
@@ -66,6 +97,7 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     graphTemplate.nodes[0].config.detail = 'persisted graph template input';
     const createdFromTemplate = await request(baseUrl, '/workflows', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Graph template creation test',
@@ -79,7 +111,8 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     workflowIds.push(templateWorkflowId);
     const persistedTemplateGraph = await request(
       baseUrl,
-      `/workflows/${templateWorkflowId}/graph`
+      `/workflows/${templateWorkflowId}/graph`,
+      { cookie }
     );
     assert.equal(persistedTemplateGraph.response.status, 200);
     assert.deepEqual(persistedTemplateGraph.body.graph, graphTemplate);
@@ -89,6 +122,7 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     invalidTemplateGraph.nodes[1].config.operator = 'eval';
     const invalidTemplate = await request(baseUrl, '/workflows', {
       method: 'POST',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Invalid graph template creation test',
@@ -103,6 +137,7 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     invalidGraph.nodes[1].config.operator = 'eval';
     const invalidSave = await request(baseUrl, `/workflows/${workflowIds[0]}/graph`, {
       method: 'PUT',
+      cookie,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(invalidGraph),
     });
@@ -115,6 +150,7 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
       `/workflows/${workflowIds[0]}/graph`,
       {
         method: 'PUT',
+        cookie,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(invalidFieldPathGraph),
       }
@@ -132,6 +168,7 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
       `/workflows/${workflowIds[0]}/graph`,
       {
         method: 'PUT',
+        cookie,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(duplicateConnectionGraph),
       }
@@ -139,11 +176,12 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
     assert.equal(duplicateConnectionSave.response.status, 400);
     assert.match(duplicateConnectionSave.body.message, /duplicate workflow connections/);
 
-    const invalidId = await request(baseUrl, '/workflows/not-an-object-id/graph');
+    const invalidId = await request(baseUrl, '/workflows/not-an-object-id/graph', { cookie });
     assert.equal(invalidId.response.status, 400);
     const missingWorkflow = await request(
       baseUrl,
-      '/workflows/000000000000000000000000/graph'
+      '/workflows/000000000000000000000000/graph',
+      { cookie }
     );
     assert.equal(missingWorkflow.response.status, 404);
 

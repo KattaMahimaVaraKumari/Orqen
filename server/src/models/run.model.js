@@ -19,6 +19,11 @@ const nodeExecutionSchema = new mongoose.Schema(
 
 const runSchema = new mongoose.Schema(
   {
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+    },
     workflow: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Workflow',
@@ -45,5 +50,8 @@ const runSchema = new mongoose.Schema(
 );
 
 runSchema.index({ workflow: 1, startedAt: -1 });
+runSchema.index({ owner: 1, startedAt: -1, createdAt: -1, _id: -1 });
+runSchema.index({ owner: 1, workflow: 1, startedAt: -1, createdAt: -1 });
+runSchema.index({ status: 1, startedAt: 1 });
 
 export default mongoose.model('Run', runSchema);

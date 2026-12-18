@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { createDefaultWorkflowGraph } from '../src/services/workflowGraph.js';
 
 process.env.DEMO_MODE = 'false';
+process.env.CORS_ORIGIN = 'http://localhost:5173';
 process.env.MONGO_URI = `mongodb://localhost:27017/orqen_dashboard_test_${process.pid}`;
 
 const [{ default: app }, { default: Workflow }, { default: Run }] = await Promise.all([
@@ -12,14 +13,31 @@ const [{ default: app }, { default: Workflow }, { default: Run }] = await Promis
   import('../src/models/run.model.js'),
 ]);
 
-async function request(baseUrl, path, options) {
-  const response = await fetch(`${baseUrl}${path}`, options);
+const TEST_ORIGIN = 'http://localhost:5173';
+
+function extractCookie(response) {
+  const header = response.headers.get('set-cookie');
+  const match = header?.match(/(orqen_session=[^;]+)/);
+  return match ? match[1] : null;
+}
+
+async function request(baseUrl, path, { cookie, headers = {}, ...options } = {}) {
+  const reqHeaders = {
+    Origin: TEST_ORIGIN,
+    ...headers,
+  };
+  if (cookie) reqHeaders.Cookie = cookie;
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: reqHeaders,
+  });
   const body = await response.json();
-  return { response, body };
+  return { response, body, cookie: extractCookie(response) };
 }
 
 function createRun(workflow, status, startedAt, finishedAt) {
   return Run.create({
+    owner: workflow.owner,
     workflow: workflow._id,
     workflowName: workflow.name,
     status,
@@ -40,7 +58,20 @@ test('workflow dashboard aggregates persisted workflow and run metrics', async (
 
   const baseUrl = `http://127.0.0.1:${server.address().port}/api`;
   try {
-    const empty = await request(baseUrl, '/workflows');
+    const signup = await request(baseUrl, '/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Dashboard User',
+        email: 'dashboard@example.com',
+        password: 'DashboardPassword123!',
+      }),
+    });
+    assert.equal(signup.response.status, 201);
+    const cookie = signup.cookie;
+    const ownerId = signup.body.user.id;
+
+    const empty = await request(baseUrl, '/workflows', { cookie });
     assert.equal(empty.response.status, 200);
     assert.equal(empty.body.dashboard.activeWorkflowCount, 0);
     assert.equal(empty.body.dashboard.totalRuns, 0);
@@ -55,16 +86,19 @@ test('workflow dashboard aggregates persisted workflow and run metrics', async (
 
     const graph = createDefaultWorkflowGraph();
     const activeWorkflow = await Workflow.create({
+      owner: ownerId,
       name: 'Dashboard active workflow',
       steps: 99,
       graph,
     });
     const deletedWorkflow = await Workflow.create({
+      owner: ownerId,
       name: 'Dashboard deleted workflow',
       graph,
     });
     const deleted = await request(baseUrl, `/workflows/${deletedWorkflow.id}`, {
       method: 'DELETE',
+      cookie,
     });
     assert.equal(deleted.response.status, 200);
     assert.equal(deleted.body.message, 'Workflow deleted');
@@ -82,7 +116,7 @@ test('workflow dashboard aggregates persisted workflow and run metrics', async (
       createRun(activeWorkflow, 'running', '2026-01-07T00:00:00.000Z'),
     ]);
 
-    const response = await request(baseUrl, '/workflows');
+    const response = await request(baseUrl, '/workflows', { cookie });
     assert.equal(response.response.status, 200);
     assert.equal(response.body.workflows.length, 1);
     assert.equal(response.body.workflows[0].id, activeWorkflow.id);

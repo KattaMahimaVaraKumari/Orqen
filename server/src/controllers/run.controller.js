@@ -21,6 +21,15 @@ function isValidId(id) {
   return typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
 }
 
+function getAuthenticatedOwnerId(req, res, next) {
+  const ownerId = req.user?.id;
+  if (!isValidId(ownerId)) {
+    fail(res, next, 401, 'Authentication required.');
+    return null;
+  }
+  return ownerId;
+}
+
 function toRunSummaryResponse(doc) {
   return {
     id: doc._id.toString(),
@@ -65,6 +74,8 @@ function toRunDetailResponse(doc) {
 
 export async function createWorkflowRun(req, res, next) {
   if (!ensureDatabase(res, next)) return;
+  const ownerId = getAuthenticatedOwnerId(req, res, next);
+  if (!ownerId) return;
 
   const { id } = req.params;
   if (!isValidId(id)) {
@@ -72,7 +83,7 @@ export async function createWorkflowRun(req, res, next) {
   }
 
   try {
-    const workflow = await Workflow.findById(id);
+    const workflow = await Workflow.findOne({ _id: id, owner: ownerId });
     if (!workflow) {
       return fail(res, next, 404, 'Workflow not found');
     }
@@ -113,6 +124,8 @@ export async function createWorkflowRun(req, res, next) {
 
 export async function getRun(req, res, next) {
   if (!ensureDatabase(res, next)) return;
+  const ownerId = getAuthenticatedOwnerId(req, res, next);
+  if (!ownerId) return;
 
   const { id } = req.params;
   if (!isValidId(id)) {
@@ -120,7 +133,7 @@ export async function getRun(req, res, next) {
   }
 
   try {
-    const run = await Run.findById(id);
+    const run = await Run.findOne({ _id: id, owner: ownerId });
     if (!run) {
       return fail(res, next, 404, 'Run not found');
     }
@@ -136,9 +149,11 @@ export async function getRun(req, res, next) {
 
 export async function listRuns(req, res, next) {
   if (!ensureDatabase(res, next)) return;
+  const ownerId = getAuthenticatedOwnerId(req, res, next);
+  if (!ownerId) return;
 
   const { workflowId, limit: rawLimit } = req.query;
-  const filter = {};
+  const filter = { owner: ownerId };
 
   if (workflowId !== undefined) {
     if (!isValidId(workflowId)) {

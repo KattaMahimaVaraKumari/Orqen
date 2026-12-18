@@ -8,6 +8,7 @@ import {
   Box,
   Plus,
   Settings,
+  LogOut,
 } from 'lucide-react'
 
 const DEMO_RUN_LIMIT = 1000
@@ -23,6 +24,8 @@ export default function WorkspaceNavigation({
   onOpenWorkflow,
   onCreateWorkflow,
   creatingWorkflow = false,
+  onLogout,
+  loggingOut = false,
 }) {
   const mainNav = [
     { id: 'overview', label: 'Overview', icon: LayoutGrid },
@@ -192,6 +195,17 @@ export default function WorkspaceNavigation({
             <Settings className="w-4 h-4 text-[#747f70]" />
             <span>Settings</span>
           </button>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={loggingOut}
+              className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded transition text-[#576558] hover:text-[#a8423f] hover:bg-[#fbeeed] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 text-[#747f70]" />
+              <span>{loggingOut ? 'Signing out...' : 'Sign out'}</span>
+            </button>
+          )}
         </div>
 
         <div className="pt-2 border-t border-[#e3e7df] text-[10px] text-[#747f70] tracking-tight">
