@@ -64,6 +64,7 @@ function parseAppUrl(url) {
 export default function App() {
   const {
     status: authStatus,
+    user,
     sessionError,
     sessionNotice,
     retrySessionCheck,
@@ -587,6 +588,7 @@ export default function App() {
     onOpenWorkflow: handleOpenStudioWithWorkflow,
     onCreateWorkflow: handleCreateWorkflow,
     creatingWorkflow: creating,
+    user,
     onLogout: handleLogout,
     loggingOut,
   }
@@ -737,7 +739,7 @@ export default function App() {
         )}
 
         {currentPage === 'settings' && (
-          <SettingsPage demoMode={demoMode} />
+          <SettingsPage demoMode={demoMode} user={user} />
         )}
       </main>
     </div>

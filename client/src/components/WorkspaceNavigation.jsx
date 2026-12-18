@@ -21,6 +21,7 @@ export default function WorkspaceNavigation({
   selectedWorkflowId = null,
   totalRuns = null,
   demoMode = false,
+  user = null,
   onOpenWorkflow,
   onCreateWorkflow,
   creatingWorkflow = false,
@@ -159,6 +160,14 @@ export default function WorkspaceNavigation({
 
       {/* Footer Navigation & Run Summary */}
       <div className="p-4 border-t border-[#e3e7df]/80 space-y-4">
+        <div className="min-w-0 px-1">
+          <p className="truncate text-xs font-semibold text-[#252e29]">
+            {user?.name || 'Account'}
+          </p>
+          <p className="truncate text-[11px] text-[#747f70]">
+            {user?.email || 'Account details unavailable'}
+          </p>
+        </div>
         <div className="p-3 rounded-lg bg-[#fdfffc] border border-[#e3e7df] shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
           <div className="text-[11px] text-[#576558] font-medium mb-1.5">
             Persisted executions

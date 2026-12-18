@@ -1,7 +1,7 @@
 import React from 'react'
 import { ShieldCheck, Lock } from 'lucide-react'
 
-export default function SettingsPage({ demoMode = false }) {
+export default function SettingsPage({ demoMode = false, user = null }) {
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-[#f7f8f5] select-none">
       {/* Header */}
@@ -25,6 +25,29 @@ export default function SettingsPage({ demoMode = false }) {
       </header>
 
       <div className="p-4 sm:p-8 max-w-4xl w-full space-y-5 sm:space-y-6">
+        <section
+          aria-labelledby="account-summary-title"
+          className="p-4 sm:p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-3"
+        >
+          <h2 id="account-summary-title" className="text-sm font-semibold text-[#252e29]">
+            Account
+          </h2>
+          <dl className="grid gap-3 text-xs sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className="text-[#747f70]">Name</dt>
+              <dd className="mt-1 truncate font-medium text-[#252e29]">
+                {user?.name || 'Not available'}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[#747f70]">Email</dt>
+              <dd className="mt-1 break-all font-medium text-[#252e29]">
+                {user?.email || 'Not available'}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
         {/* Execution Safety Engine */}
         <div className="p-4 sm:p-6 rounded-xl bg-[#fdfffc] border border-[#d8e0d0] shadow-[0_2px_8px_rgba(30,46,26,0.03)] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
