@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { AlertCircle, Loader2, Menu, X } from 'lucide-react'
 import WorkspaceNavigation from './components/WorkspaceNavigation'
+import StudioOnboarding from './components/StudioOnboarding'
+import GenerateWorkflowDialog from './components/GenerateWorkflowDialog'
 import WorkflowStudio from './pages/WorkflowStudio'
 import OverviewPage from './pages/OverviewPage'
 import WorkflowsPage from './pages/WorkflowsPage'
@@ -13,6 +15,7 @@ import SignupPage from './pages/SignupPage'
 import { useAuth } from './context/AuthContext'
 import { ApiError } from './services/apiClient'
 import { parseAppLocation, resolveProtectedRedirect } from './services/authApi'
+import { resolveStudioViewState, runWithInFlightLock } from './services/studioViewState'
 import {
   listWorkflows,
   getWorkflow,
@@ -31,12 +34,6 @@ const PAGE_LABELS = {
   connections: 'Connections',
   templates: 'Templates',
   settings: 'Settings',
-}
-
-const EMPTY_STUDIO = {
-  title: 'Deployment guardian',
-  status: 'Draft',
-  intentText: 'When a production deployment fails, alert #engineering and open a high-priority issue with the deployment logs.',
 }
 
 function getInitialLocationState() {
@@ -88,7 +85,8 @@ export default function App() {
   const [loggingOut, setLoggingOut] = useState(false)
   const [currentPage, setCurrentPage] = useState(getPageFromUrl)
   const [selectedWorkflowId, setSelectedWorkflowId] = useState(getWorkflowIdFromUrl)
-  const [draftWorkflow, setDraftWorkflow] = useState(EMPTY_STUDIO)
+  const [draftWorkflow, setDraftWorkflow] = useState(null)
+  const [studioAiDialogOpen, setStudioAiDialogOpen] = useState(false)
   const [workflows, setWorkflows] = useState([])
   const [dashboardMetrics, setDashboardMetrics] = useState(null)
   const [demoMode, setDemoMode] = useState(false)
@@ -99,8 +97,9 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const workflowRequestVersionRef = useRef(0)
   const studioOpenRequestVersionRef = useRef(0)
+  const createWorkflowInFlightRef = useRef(false)
   const [unavailableWorkflow, setUnavailableWorkflow] = useState(null)
-  const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedWorkflowId)
+  const selectedWorkflow = workflows.find((workflow) => workflow.id === selectedWorkflowId) || null
   const currentWorkflow = selectedWorkflow ? toStudioWorkflow(selectedWorkflow) : draftWorkflow
 
   const resetWorkspaceState = () => {
@@ -113,10 +112,12 @@ export default function App() {
     setWorkflowsError('')
     setCreateError('')
     setCreating(false)
+    createWorkflowInFlightRef.current = false
     setMobileNavOpen(false)
+    setStudioAiDialogOpen(false)
     setUnavailableWorkflow(null)
     setSelectedWorkflowId(null)
-    setDraftWorkflow(EMPTY_STUDIO)
+    setDraftWorkflow(null)
   }
 
   const refreshWorkflows = async (initial = false, requestedWorkflowIdOverride = undefined) => {
@@ -295,20 +296,31 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [mobileNavOpen])
 
-  const navigateTo = (pageId, workflowId = selectedWorkflowId) => {
+  const navigateTo = (pageId, workflowId = undefined) => {
+    const resolvedWorkflowId = workflowId === undefined
+      ? (selectedWorkflowId || (
+          pageId === 'studio' && !draftWorkflow?.isGeneratedDraft && workflows.length > 0
+            ? (workflows.find((workflow) => workflow.name === 'Deployment guardian') || workflows[0])?.id || null
+            : null
+        ))
+      : workflowId
+
     setMobileNavOpen(false)
     setCreateError('')
+    if (resolvedWorkflowId && resolvedWorkflowId !== selectedWorkflowId) {
+      setSelectedWorkflowId(resolvedWorkflowId)
+    }
     setCurrentPage(pageId)
-    if (pageId !== 'studio' || !workflowId) {
+    if (pageId !== 'studio' || !resolvedWorkflowId) {
       studioOpenRequestVersionRef.current += 1
       setUnavailableWorkflow(null)
     }
     const newPath = pageId === 'studio' ? '/' : `/${pageId}`
-    const newUrl = pageId === 'studio' && workflowId
-      ? `${newPath}?workflowId=${encodeURIComponent(workflowId)}`
+    const newUrl = pageId === 'studio' && resolvedWorkflowId
+      ? `${newPath}?workflowId=${encodeURIComponent(resolvedWorkflowId)}`
       : newPath
     if (`${window.location.pathname}${window.location.search}` !== newUrl) {
-      window.history.pushState({ page: pageId, workflowId }, '', newUrl)
+      window.history.pushState({ page: pageId, workflowId: resolvedWorkflowId }, '', newUrl)
     }
   }
 
@@ -382,14 +394,14 @@ export default function App() {
   }
 
   const handleWorkflowDeleted = async (workflow) => {
-    setWorkflows((currentWorkflows) =>
-      currentWorkflows.filter((item) => item.id !== workflow.id)
-    )
+    const remainingWorkflows = workflows.filter((item) => item.id !== workflow.id)
+    setWorkflows(remainingWorkflows)
     await refreshWorkflows()
     if (selectedWorkflowId === workflow.id) {
       studioOpenRequestVersionRef.current += 1
-      setSelectedWorkflowId(null)
-      setDraftWorkflow(EMPTY_STUDIO)
+      const nextFallback = remainingWorkflows.find((item) => item.name === 'Deployment guardian') || remainingWorkflows[0]
+      setSelectedWorkflowId(nextFallback?.id || null)
+      setDraftWorkflow(null)
       setUnavailableWorkflow(null)
       navigateTo('workflows', null)
     }
@@ -408,32 +420,34 @@ export default function App() {
         : workflow
       return sortWorkflows([updated, ...prev.filter((item) => item.id !== workflow.id)])
     })
+    setDraftWorkflow(null)
     setSelectedWorkflowId(workflow.id)
   }
 
   const handleCreateWorkflow = async () => {
-    if (creating) return
-    setCreating(true)
-    setCreateError('')
-    try {
-      const data = await createWorkflow({
-        name: 'Untitled workflow',
-        description: '',
-        intentText: '',
-        trigger: 'Manual',
-        status: 'Draft',
-        steps: 4,
-        executions: 0,
-        lastRun: 'Never',
-        lastRunState: 'success',
-      })
-      rememberWorkflow(data.workflow)
-      navigateTo('studio', data.workflow.id)
-    } catch (err) {
-      setCreateError(err.message || 'Could not create workflow')
-    } finally {
-      setCreating(false)
-    }
+    await runWithInFlightLock(createWorkflowInFlightRef, async () => {
+      setCreating(true)
+      setCreateError('')
+      try {
+        const data = await createWorkflow({
+          name: 'Untitled workflow',
+          description: '',
+          intentText: '',
+          trigger: 'Manual',
+          status: 'Draft',
+          steps: 4,
+          executions: 0,
+          lastRun: 'Never',
+          lastRunState: 'success',
+        })
+        rememberWorkflow(data.workflow)
+        navigateTo('studio', data.workflow.id)
+      } catch (err) {
+        setCreateError(err.message || 'Could not create workflow')
+      } finally {
+        setCreating(false)
+      }
+    })
   }
 
   const handleGenerateWorkflow = async (description) => {
@@ -479,7 +493,7 @@ export default function App() {
       return data.workflow
     }
 
-    const base = draftWorkflow || EMPTY_STUDIO
+    const base = draftWorkflow || { title: 'Untitled workflow', status: 'Draft', intentText: '' }
     const data = await createWorkflow({
       name: base.title || 'Untitled workflow',
       description: base.description || '',
@@ -576,6 +590,14 @@ export default function App() {
       />
     )
   }
+
+  const studioViewState = resolveStudioViewState({
+    workflowsLoading,
+    workflowsError,
+    workflows,
+    selectedWorkflow,
+    draftWorkflow,
+  })
 
   const navigationProps = {
     activeNav: currentPage,
@@ -683,6 +705,41 @@ export default function App() {
               </div>
             </div>
           </section>
+        ) : currentPage === 'studio' && studioViewState === 'loading' ? (
+          <section className="flex-1 flex items-center justify-center bg-[#f7f8f5] p-8" aria-live="polite">
+            <div className="w-full max-w-sm rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-6 text-center shadow-[0_2px_8px_rgba(30,46,26,0.03)]">
+              <Loader2 className="w-5 h-5 mx-auto text-[#365a43] animate-spin" />
+              <p className="mt-3 text-sm font-medium text-[#252e29]">Loading your workflows...</p>
+              <p className="mt-1 text-xs text-[#747f70]">Preparing Workflow Studio</p>
+            </div>
+          </section>
+        ) : currentPage === 'studio' && studioViewState === 'error' ? (
+          <section className="flex-1 flex items-center justify-center bg-[#f7f8f5] p-8" aria-live="polite">
+            <div className="w-full max-w-md rounded-xl border border-[#d8e0d0] bg-[#fdfffc] p-6 shadow-[0_2px_8px_rgba(30,46,26,0.03)]">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#a8423f]">
+                <AlertCircle className="w-4 h-4" />
+                <span>Could not load workflows</span>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-[#576558]">{workflowsError}</p>
+              <button
+                type="button"
+                onClick={() => refreshWorkflows(true)}
+                className="mt-4 rounded-[7px] bg-[#365a43] px-3.5 py-2 text-xs font-medium text-white transition hover:bg-[#2b4935] cursor-pointer"
+              >
+                Retry
+              </button>
+            </div>
+          </section>
+        ) : currentPage === 'studio' && studioViewState === 'onboarding' ? (
+          <StudioOnboarding
+            userName={user?.name}
+            creating={creating}
+            createError={createError}
+            onDismissCreateError={() => setCreateError('')}
+            onCreateWorkflow={handleCreateWorkflow}
+            onOpenTemplates={() => navigateTo('templates', null)}
+            onOpenAiGenerator={() => setStudioAiDialogOpen(true)}
+          />
         ) : currentPage === 'studio' && (
           <WorkflowStudio 
             key={currentWorkflow?.id || currentWorkflow?.draftId || currentWorkflow?.title || 'studio-draft'}
@@ -698,6 +755,7 @@ export default function App() {
             dashboard={dashboardMetrics}
             loading={workflowsLoading}
             error={workflowsError}
+            creating={creating}
             createError={createError}
             onDismissCreateError={() => setCreateError('')}
             onOpenStudio={handleOpenStudioWithWorkflow}
@@ -711,6 +769,7 @@ export default function App() {
             workflows={workflows}
             loading={workflowsLoading}
             error={workflowsError}
+            creating={creating}
             createError={createError}
             onDismissCreateError={() => setCreateError('')}
             onOpenStudio={handleOpenStudioWithWorkflow}
@@ -742,6 +801,12 @@ export default function App() {
           <SettingsPage demoMode={demoMode} user={user} />
         )}
       </main>
+
+      <GenerateWorkflowDialog
+        open={studioAiDialogOpen}
+        onClose={() => setStudioAiDialogOpen(false)}
+        onGenerateWorkflow={handleGenerateWorkflow}
+      />
     </div>
   )
 }

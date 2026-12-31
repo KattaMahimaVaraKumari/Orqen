@@ -35,6 +35,7 @@ export default function OverviewPage({
   dashboard,
   loading = false,
   error = '',
+  creating = false,
   createError = '',
   onDismissCreateError,
   onOpenStudio,
@@ -102,11 +103,13 @@ export default function OverviewPage({
             Execution History
           </button>
           <button
+            type="button"
             onClick={onCreateWorkflow}
-            className="px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2"
+            disabled={creating}
+            className="px-4 py-2 rounded-[7px] bg-[#365a43] hover:bg-[#2b4935] text-white text-xs font-medium shadow-[0_1px_3px_rgba(54,90,67,0.2)] transition cursor-pointer flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Workflow</span>
+            {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            <span>{creating ? 'Creating...' : 'New Workflow'}</span>
           </button>
         </div>
       </header>
