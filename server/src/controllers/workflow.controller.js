@@ -12,8 +12,13 @@ import { isDemoMode } from '../config/demoMode.js';
 
 const STATUSES = ['Active', 'Draft', 'Paused'];
 const RUN_STATES = ['success', 'failed'];
+export const EMPTY_RUN_SUMMARY = Object.freeze({
+  executions: 0,
+  latestRunAt: null,
+  lastRunState: null,
+});
 
-function toWorkflowResponse(doc, runSummary) {
+export function toWorkflowResponse(doc, runSummary) {
   return {
     id: doc._id.toString(),
     name: doc.name,
@@ -39,38 +44,8 @@ function fail(res, next, statusCode, message) {
   next(new Error(message));
 }
 
-function ensureDatabase(res, next) {
-  if (getDatabaseStatus() !== 'connected') {
-    fail(res, next, 503, 'Database is unavailable');
-    return false;
-  }
-  return true;
-}
-
 function isValidId(id) {
   return typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
-}
-
-function getAuthenticatedOwnerId(req, res, next) {
-  const ownerId = req.user?.id;
-  if (!isValidId(ownerId)) {
-    fail(res, next, 401, 'Authentication required.');
-    return null;
-  }
-  return ownerId;
-}
-
-async function failIfWorkflowUnavailable(res, next, id, ownerId) {
-  const workflow = await Workflow.findOne({ _id: id, owner: ownerId }).select('deletedAt archivedAt');
-  if (!workflow) {
-    fail(res, next, 404, 'Workflow not found');
-    return true;
-  }
-  if (workflow.deletedAt || workflow.archivedAt) {
-    fail(res, next, 410, 'Workflow has been deleted');
-    return true;
-  }
-  return false;
 }
 
 function readString(value, field, { required = false, max = 500 } = {}) {
@@ -141,295 +116,395 @@ function pickWorkflowFields(body, { requireName = false } = {}) {
   return { updates };
 }
 
-export async function listWorkflows(req, res, next) {
-  try {
-    if (!ensureDatabase(res, next)) return;
-    const ownerId = getAuthenticatedOwnerId(req, res, next);
-    if (!ownerId) return;
-    const ownerObjectId = new mongoose.Types.ObjectId(ownerId);
+export function createWorkflowHandlers({
+  WorkflowModel = Workflow,
+  RunModel = Run,
+  readDatabaseStatus = getDatabaseStatus,
+  reserveDemo = reserveDemoResource,
+  readDemoMode = isDemoMode,
+} = {}) {
+  function ensureDatabase(res, next) {
+    if (readDatabaseStatus() !== 'connected') {
+      fail(res, next, 503, 'Database is unavailable');
+      return false;
+    }
+    return true;
+  }
 
-    const workflows = await Workflow.find({
-      owner: ownerObjectId,
-      deletedAt: null,
-      archivedAt: null,
-    }).sort({ updatedAt: -1, _id: 1 });
-    const [runAggregation] = await Run.aggregate([
-      { $match: { owner: ownerObjectId } },
+  function getAuthenticatedOwnerId(req, res, next) {
+    const ownerId = req.user?.id;
+    if (!isValidId(ownerId)) {
+      fail(res, next, 401, 'Authentication required.');
+      return null;
+    }
+    return ownerId;
+  }
+
+  async function failIfWorkflowUnavailable(res, next, id, ownerId) {
+    const workflow = await WorkflowModel.findOne({ _id: id, owner: ownerId }).select('deletedAt archivedAt');
+    if (!workflow) {
+      fail(res, next, 404, 'Workflow not found');
+      return true;
+    }
+    if (workflow.deletedAt || workflow.archivedAt) {
+      fail(res, next, 410, 'Workflow has been deleted');
+      return true;
+    }
+    return false;
+  }
+
+  async function getWorkflowRunSummary(ownerId, workflowId) {
+    const ownerObjectId = ownerId instanceof mongoose.Types.ObjectId
+      ? ownerId
+      : new mongoose.Types.ObjectId(ownerId);
+    const workflowObjectId = workflowId instanceof mongoose.Types.ObjectId
+      ? workflowId
+      : new mongoose.Types.ObjectId(workflowId);
+
+    const [summary] = await RunModel.aggregate([
+      { $match: { owner: ownerObjectId, workflow: workflowObjectId } },
+      { $sort: { startedAt: -1, createdAt: -1 } },
       {
-        $facet: {
-          workflowSummaries: [
-            { $match: { workflow: { $in: workflows.map((workflow) => workflow._id) } } },
-            { $sort: { startedAt: -1, createdAt: -1 } },
-            {
-              $group: {
-                _id: '$workflow',
-                executions: { $sum: 1 },
-                lastRunState: { $first: '$status' },
-                latestRunAt: { $first: '$startedAt' },
-              },
-            },
-          ],
-          totalRuns: [{ $count: 'count' }],
-          statusCounts: [
-            { $group: { _id: '$status', count: { $sum: 1 } } },
-          ],
-          averageDuration: [
-            {
-              $match: {
-                status: { $in: ['succeeded', 'failed'] },
-                $expr: {
-                  $and: [
-                    { $eq: [{ $type: '$startedAt' }, 'date'] },
-                    { $eq: [{ $type: '$finishedAt' }, 'date'] },
-                    { $gte: ['$finishedAt', '$startedAt'] },
-                  ],
-                },
-              },
-            },
-            {
-              $group: {
-                _id: null,
-                milliseconds: {
-                  $avg: { $subtract: ['$finishedAt', '$startedAt'] },
-                },
-              },
-            },
-          ],
-          recentRuns: [
-            { $sort: { startedAt: -1, createdAt: -1, _id: -1 } },
-            { $limit: 5 },
-            {
-              $project: {
-                _id: 0,
-                id: { $toString: '$_id' },
-                workflowId: { $toString: '$workflow' },
-                workflowName: 1,
-                status: 1,
-                startedAt: 1,
-                finishedAt: { $ifNull: ['$finishedAt', null] },
-                error: { $ifNull: ['$error', null] },
-                nodeCount: {
-                  $cond: [
-                    { $isArray: '$nodes' },
-                    { $size: '$nodes' },
-                    0,
-                  ],
-                },
-              },
-            },
-          ],
+        $group: {
+          _id: '$workflow',
+          executions: { $sum: 1 },
+          lastRunState: { $first: '$status' },
+          latestRunAt: { $first: '$startedAt' },
         },
       },
     ]);
-    const summariesByWorkflowId = new Map(
-      runAggregation.workflowSummaries.map((summary) => [summary._id.toString(), summary])
-    );
-    const emptyRunSummary = { executions: 0, latestRunAt: null, lastRunState: null };
-    const runStatusCounts = {
-      succeeded: 0,
-      failed: 0,
-      interrupted: 0,
-      running: 0,
-    };
-    for (const { _id: status, count } of runAggregation.statusCounts) {
-      if (Object.hasOwn(runStatusCounts, status)) {
-        runStatusCounts[status] = count;
-      }
-    }
 
-    res.status(200).json({
-      success: true,
-      demoMode: isDemoMode(),
-      workflows: workflows.map((workflow) => (
-        toWorkflowResponse(
-          workflow,
-          summariesByWorkflowId.get(workflow._id.toString()) || emptyRunSummary
-        )
-      )),
-      dashboard: {
-        activeWorkflowCount: workflows.length,
-        totalRuns: runAggregation.totalRuns[0]?.count || 0,
-        runCounts: runStatusCounts,
-        averageDurationMs: runAggregation.averageDuration[0]?.milliseconds ?? null,
-        recentRuns: runAggregation.recentRuns,
-      },
-    });
-  } catch (err) {
-    next(err);
+    return summary || EMPTY_RUN_SUMMARY;
   }
-}
 
-export async function getWorkflow(req, res, next) {
-  try {
-    if (!ensureDatabase(res, next)) return;
-    const ownerId = getAuthenticatedOwnerId(req, res, next);
-    if (!ownerId) return;
-    if (!isValidId(req.params.id)) {
-      return fail(res, next, 400, 'Invalid workflow id');
-    }
-    const workflow = await Workflow.findOne({ _id: req.params.id, owner: ownerId });
-    if (!workflow) {
-      return fail(res, next, 404, 'Workflow not found');
-    }
-    res.status(200).json({ success: true, workflow: toWorkflowResponse(workflow) });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function getWorkflowGraph(req, res, next) {
-  try {
-    if (!ensureDatabase(res, next)) return;
-    const ownerId = getAuthenticatedOwnerId(req, res, next);
-    if (!ownerId) return;
-    if (!isValidId(req.params.id)) {
-      return fail(res, next, 400, 'Invalid workflow id');
-    }
-    const workflow = await Workflow.findOne({
-      _id: req.params.id,
-      owner: ownerId,
-    }).select('graph deletedAt archivedAt');
-    if (!workflow) {
-      return fail(res, next, 404, 'Workflow not found');
-    }
-    if (workflow.deletedAt || workflow.archivedAt) {
-      return fail(res, next, 410, 'Workflow has been deleted');
-    }
-    res.status(200).json({
-      success: true,
-      graph: workflow.graph || createDefaultWorkflowGraph(),
-    });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function saveWorkflowGraph(req, res, next) {
-  try {
-    if (!ensureDatabase(res, next)) return;
-    const ownerId = getAuthenticatedOwnerId(req, res, next);
-    if (!ownerId) return;
-    if (!isValidId(req.params.id)) {
-      return fail(res, next, 400, 'Invalid workflow id');
-    }
-
-    let graph;
+  async function listWorkflows(req, res, next) {
     try {
-      graph = validateWorkflowGraph(req.body);
-    } catch (err) {
-      if (err instanceof GraphValidationError) {
-        return fail(res, next, 400, err.message);
+      if (!ensureDatabase(res, next)) return;
+      const ownerId = getAuthenticatedOwnerId(req, res, next);
+      if (!ownerId) return;
+      const ownerObjectId = new mongoose.Types.ObjectId(ownerId);
+
+      const workflows = await WorkflowModel.find({
+        owner: ownerObjectId,
+        deletedAt: null,
+        archivedAt: null,
+      }).sort({ updatedAt: -1, _id: 1 });
+      const [runAggregation] = await RunModel.aggregate([
+        { $match: { owner: ownerObjectId } },
+        {
+          $facet: {
+            workflowSummaries: [
+              { $match: { workflow: { $in: workflows.map((workflow) => workflow._id) } } },
+              { $sort: { startedAt: -1, createdAt: -1 } },
+              {
+                $group: {
+                  _id: '$workflow',
+                  executions: { $sum: 1 },
+                  lastRunState: { $first: '$status' },
+                  latestRunAt: { $first: '$startedAt' },
+                },
+              },
+            ],
+            totalRuns: [{ $count: 'count' }],
+            statusCounts: [
+              { $group: { _id: '$status', count: { $sum: 1 } } },
+            ],
+            averageDuration: [
+              {
+                $match: {
+                  status: { $in: ['succeeded', 'failed'] },
+                  $expr: {
+                    $and: [
+                      { $eq: [{ $type: '$startedAt' }, 'date'] },
+                      { $eq: [{ $type: '$finishedAt' }, 'date'] },
+                      { $gte: ['$finishedAt', '$startedAt'] },
+                    ],
+                  },
+                },
+              },
+              {
+                $group: {
+                  _id: null,
+                  milliseconds: {
+                    $avg: { $subtract: ['$finishedAt', '$startedAt'] },
+                  },
+                },
+              },
+            ],
+            recentRuns: [
+              { $sort: { startedAt: -1, createdAt: -1, _id: -1 } },
+              { $limit: 5 },
+              {
+                $project: {
+                  _id: 0,
+                  id: { $toString: '$_id' },
+                  workflowId: { $toString: '$workflow' },
+                  workflowName: 1,
+                  status: 1,
+                  startedAt: 1,
+                  finishedAt: { $ifNull: ['$finishedAt', null] },
+                  error: { $ifNull: ['$error', null] },
+                  nodeCount: {
+                    $cond: [
+                      { $isArray: '$nodes' },
+                      { $size: '$nodes' },
+                      0,
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      ]);
+      const summariesByWorkflowId = new Map(
+        runAggregation.workflowSummaries.map((summary) => [summary._id.toString(), summary])
+      );
+      const runStatusCounts = {
+        succeeded: 0,
+        failed: 0,
+        interrupted: 0,
+        running: 0,
+      };
+      for (const { _id: status, count } of runAggregation.statusCounts) {
+        if (Object.hasOwn(runStatusCounts, status)) {
+          runStatusCounts[status] = count;
+        }
       }
-      throw err;
-    }
 
-    const workflow = await Workflow.findOneAndUpdate(
-      { _id: req.params.id, owner: ownerId, deletedAt: null, archivedAt: null },
-      { $set: { graph } },
-      { new: true, runValidators: true }
-    ).select('_id graph');
-    if (!workflow) {
-      return failIfWorkflowUnavailable(res, next, req.params.id, ownerId);
+      res.status(200).json({
+        success: true,
+        demoMode: readDemoMode(),
+        workflows: workflows.map((workflow) => (
+          toWorkflowResponse(
+            workflow,
+            summariesByWorkflowId.get(workflow._id.toString()) || EMPTY_RUN_SUMMARY
+          )
+        )),
+        dashboard: {
+          activeWorkflowCount: workflows.length,
+          totalRuns: runAggregation.totalRuns[0]?.count || 0,
+          runCounts: runStatusCounts,
+          averageDurationMs: runAggregation.averageDuration[0]?.milliseconds ?? null,
+          recentRuns: runAggregation.recentRuns,
+        },
+      });
+    } catch (err) {
+      next(err);
     }
-    res.status(200).json({ success: true, graph: workflow.graph });
-  } catch (err) {
-    next(err);
   }
-}
 
-export async function createWorkflow(req, res, next) {
-  try {
-    if (!ensureDatabase(res, next)) return;
-    const ownerId = getAuthenticatedOwnerId(req, res, next);
-    if (!ownerId) return;
-    const body = req.body || {};
-    const { error, updates } = pickWorkflowFields(body, { requireName: true });
-    if (error) {
-      return fail(res, next, 400, error);
+  async function getWorkflow(req, res, next) {
+    try {
+      if (!ensureDatabase(res, next)) return;
+      const ownerId = getAuthenticatedOwnerId(req, res, next);
+      if (!ownerId) return;
+      if (!isValidId(req.params.id)) {
+        return fail(res, next, 400, 'Invalid workflow id');
+      }
+      const workflow = await WorkflowModel.findOne({ _id: req.params.id, owner: ownerId });
+      if (!workflow) {
+        return fail(res, next, 404, 'Workflow not found');
+      }
+      const runSummary = await getWorkflowRunSummary(ownerId, workflow._id);
+      res.status(200).json({ success: true, workflow: toWorkflowResponse(workflow, runSummary) });
+    } catch (err) {
+      next(err);
     }
-    updates.owner = ownerId;
+  }
 
-    if (body.graph !== undefined) {
+  async function getWorkflowGraph(req, res, next) {
+    try {
+      if (!ensureDatabase(res, next)) return;
+      const ownerId = getAuthenticatedOwnerId(req, res, next);
+      if (!ownerId) return;
+      if (!isValidId(req.params.id)) {
+        return fail(res, next, 400, 'Invalid workflow id');
+      }
+      const workflow = await WorkflowModel.findOne({
+        _id: req.params.id,
+        owner: ownerId,
+      }).select('graph deletedAt archivedAt');
+      if (!workflow) {
+        return fail(res, next, 404, 'Workflow not found');
+      }
+      if (workflow.deletedAt || workflow.archivedAt) {
+        return fail(res, next, 410, 'Workflow has been deleted');
+      }
+      res.status(200).json({
+        success: true,
+        graph: workflow.graph || createDefaultWorkflowGraph(),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async function saveWorkflowGraph(req, res, next) {
+    try {
+      if (!ensureDatabase(res, next)) return;
+      const ownerId = getAuthenticatedOwnerId(req, res, next);
+      if (!ownerId) return;
+      if (!isValidId(req.params.id)) {
+        return fail(res, next, 400, 'Invalid workflow id');
+      }
+
+      let graph;
       try {
-        updates.graph = validateWorkflowGraph(body.graph);
+        graph = validateWorkflowGraph(req.body);
       } catch (err) {
         if (err instanceof GraphValidationError) {
           return fail(res, next, 400, err.message);
         }
         throw err;
       }
-    }
 
+      const steps = graph.nodes.length;
+      const workflow = await WorkflowModel.findOneAndUpdate(
+        { _id: req.params.id, owner: ownerId, deletedAt: null, archivedAt: null },
+        { $set: { graph, steps } },
+        { new: true, runValidators: true }
+      ).select('_id graph steps updatedAt');
+      if (!workflow) {
+        return failIfWorkflowUnavailable(res, next, req.params.id, ownerId);
+      }
+      res.status(200).json({
+        success: true,
+        graph: workflow.graph,
+        steps: workflow.steps ?? steps,
+        updatedAt: workflow.updatedAt || null,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async function createWorkflow(req, res, next) {
     try {
-      await reserveDemoResource('workflows');
-    } catch (quotaError) {
-      if (Number.isInteger(quotaError.statusCode)) {
-        return fail(res, next, quotaError.statusCode, quotaError.message);
+      if (!ensureDatabase(res, next)) return;
+      const ownerId = getAuthenticatedOwnerId(req, res, next);
+      if (!ownerId) return;
+      const body = req.body || {};
+      const { error, updates } = pickWorkflowFields(body, { requireName: true });
+      if (error) {
+        return fail(res, next, 400, error);
       }
-      throw quotaError;
-    }
+      updates.owner = ownerId;
 
-    const workflow = await Workflow.create(updates);
-    res.status(201).json({ success: true, workflow: toWorkflowResponse(workflow) });
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function updateWorkflow(req, res, next) {
-  try {
-    if (!ensureDatabase(res, next)) return;
-    const ownerId = getAuthenticatedOwnerId(req, res, next);
-    if (!ownerId) return;
-    if (!isValidId(req.params.id)) {
-      return fail(res, next, 400, 'Invalid workflow id');
-    }
-    const { error, updates } = pickWorkflowFields(req.body || {});
-    if (error) {
-      return fail(res, next, 400, error);
-    }
-    if (Object.keys(updates).length === 0) {
-      return fail(res, next, 400, 'No workflow fields to update');
-    }
-    const workflow = await Workflow.findOneAndUpdate(
-      { _id: req.params.id, owner: ownerId, deletedAt: null, archivedAt: null },
-      updates,
-      {
-        new: true,
-        runValidators: true,
+      if (body.graph !== undefined) {
+        try {
+          updates.graph = validateWorkflowGraph(body.graph);
+        } catch (err) {
+          if (err instanceof GraphValidationError) {
+            return fail(res, next, 400, err.message);
+          }
+          throw err;
+        }
+        updates.steps = updates.graph.nodes.length;
+      } else if (updates.steps === undefined) {
+        updates.steps = createDefaultWorkflowGraph().nodes.length;
       }
-    );
-    if (!workflow) {
-      return failIfWorkflowUnavailable(res, next, req.params.id, ownerId);
+
+      try {
+        await reserveDemo('workflows');
+      } catch (quotaError) {
+        if (Number.isInteger(quotaError.statusCode)) {
+          return fail(res, next, quotaError.statusCode, quotaError.message);
+        }
+        throw quotaError;
+      }
+
+      const workflow = await WorkflowModel.create(updates);
+      const hasLegacySummaryOverride = body.executions !== undefined
+        || body.lastRun !== undefined
+        || body.lastRunState !== undefined;
+      res.status(201).json({
+        success: true,
+        workflow: hasLegacySummaryOverride
+          ? toWorkflowResponse(workflow)
+          : toWorkflowResponse(workflow, EMPTY_RUN_SUMMARY),
+      });
+    } catch (err) {
+      next(err);
     }
-    res.status(200).json({ success: true, workflow: toWorkflowResponse(workflow) });
-  } catch (err) {
-    next(err);
   }
+
+  async function updateWorkflow(req, res, next) {
+    try {
+      if (!ensureDatabase(res, next)) return;
+      const ownerId = getAuthenticatedOwnerId(req, res, next);
+      if (!ownerId) return;
+      if (!isValidId(req.params.id)) {
+        return fail(res, next, 400, 'Invalid workflow id');
+      }
+      const { error, updates } = pickWorkflowFields(req.body || {});
+      if (error) {
+        return fail(res, next, 400, error);
+      }
+      if (Object.keys(updates).length === 0) {
+        return fail(res, next, 400, 'No workflow fields to update');
+      }
+      const workflow = await WorkflowModel.findOneAndUpdate(
+        { _id: req.params.id, owner: ownerId, deletedAt: null, archivedAt: null },
+        updates,
+        {
+          new: true,
+          runValidators: true,
+        }
+      );
+      if (!workflow) {
+        return failIfWorkflowUnavailable(res, next, req.params.id, ownerId);
+      }
+      const runSummary = await getWorkflowRunSummary(ownerId, workflow._id);
+      res.status(200).json({ success: true, workflow: toWorkflowResponse(workflow, runSummary) });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async function deleteWorkflow(req, res, next) {
+    try {
+      if (!ensureDatabase(res, next)) return;
+      const ownerId = getAuthenticatedOwnerId(req, res, next);
+      if (!ownerId) return;
+      if (!isValidId(req.params.id)) {
+        return fail(res, next, 400, 'Invalid workflow id');
+      }
+      const workflow = await WorkflowModel.findOneAndUpdate(
+        { _id: req.params.id, owner: ownerId, deletedAt: null, archivedAt: null },
+        { $set: { deletedAt: new Date() } },
+        { new: true }
+      );
+      if (!workflow) {
+        return failIfWorkflowUnavailable(res, next, req.params.id, ownerId);
+      }
+      res.status(200).json({
+        success: true,
+        message: 'Workflow deleted',
+        workflow: toWorkflowResponse(workflow),
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  return {
+    listWorkflows,
+    getWorkflow,
+    getWorkflowGraph,
+    saveWorkflowGraph,
+    createWorkflow,
+    updateWorkflow,
+    deleteWorkflow,
+  };
 }
 
-export async function deleteWorkflow(req, res, next) {
-  try {
-    if (!ensureDatabase(res, next)) return;
-    const ownerId = getAuthenticatedOwnerId(req, res, next);
-    if (!ownerId) return;
-    if (!isValidId(req.params.id)) {
-      return fail(res, next, 400, 'Invalid workflow id');
-    }
-    const workflow = await Workflow.findOneAndUpdate(
-      { _id: req.params.id, owner: ownerId, deletedAt: null, archivedAt: null },
-      { $set: { deletedAt: new Date() } },
-      { new: true }
-    );
-    if (!workflow) {
-      return failIfWorkflowUnavailable(res, next, req.params.id, ownerId);
-    }
-    res.status(200).json({
-      success: true,
-      message: 'Workflow deleted',
-      workflow: toWorkflowResponse(workflow),
-    });
-  } catch (err) {
-    next(err);
-  }
-}
+export const {
+  listWorkflows,
+  getWorkflow,
+  getWorkflowGraph,
+  saveWorkflowGraph,
+  createWorkflow,
+  updateWorkflow,
+  deleteWorkflow,
+} = createWorkflowHandlers();

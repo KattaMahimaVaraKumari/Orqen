@@ -15,7 +15,12 @@ import SignupPage from './pages/SignupPage'
 import { useAuth } from './context/AuthContext'
 import { ApiError } from './services/apiClient'
 import { parseAppLocation, resolveProtectedRedirect } from './services/authApi'
-import { resolveStudioViewState, runWithInFlightLock } from './services/studioViewState'
+import {
+  mergeRememberedWorkflow,
+  mergeSavedWorkflowGraph,
+  resolveStudioViewState,
+  runWithInFlightLock,
+} from './services/studioViewState'
 import {
   listWorkflows,
   getWorkflow,
@@ -23,7 +28,6 @@ import {
   updateWorkflow,
   generateWorkflowFromDescription,
   toStudioWorkflow,
-  sortWorkflows,
 } from './services/workflowApi'
 
 const PAGE_LABELS = {
@@ -408,20 +412,13 @@ export default function App() {
   }
 
   const rememberWorkflow = (workflow) => {
-    setWorkflows((prev) => {
-      const existing = prev.find((item) => item.id === workflow.id)
-      const updated = existing
-        ? {
-            ...workflow,
-            executions: existing.executions,
-            lastRun: existing.lastRun,
-            lastRunState: existing.lastRunState,
-          }
-        : workflow
-      return sortWorkflows([updated, ...prev.filter((item) => item.id !== workflow.id)])
-    })
+    setWorkflows((prev) => mergeRememberedWorkflow(prev, workflow))
     setDraftWorkflow(null)
     setSelectedWorkflowId(workflow.id)
+  }
+
+  const handleGraphSaved = (workflowId, summary) => {
+    setWorkflows((prev) => mergeSavedWorkflowGraph(prev, workflowId, summary))
   }
 
   const handleCreateWorkflow = async () => {
@@ -435,13 +432,10 @@ export default function App() {
           intentText: '',
           trigger: 'Manual',
           status: 'Draft',
-          steps: 4,
-          executions: 0,
-          lastRun: 'Never',
-          lastRunState: 'success',
         })
         rememberWorkflow(data.workflow)
         navigateTo('studio', data.workflow.id)
+        void refreshWorkflows()
       } catch (err) {
         setCreateError(err.message || 'Could not create workflow')
       } finally {
@@ -482,8 +476,8 @@ export default function App() {
       graph: template.graph,
     })
     rememberWorkflow(data.workflow)
-    await refreshWorkflows()
     navigateTo('studio', data.workflow.id)
+    void refreshWorkflows()
   }
 
   const handlePersistWorkflow = async (patch) => {
@@ -501,13 +495,11 @@ export default function App() {
       trigger: base.trigger || 'Manual',
       status: patch.status ?? base.status ?? 'Draft',
       steps: patch.graph?.nodes?.length ?? base.graph?.nodes?.length ?? base.steps ?? 4,
-      executions: base.executions ?? 0,
-      lastRun: base.lastRun || 'Never',
-      lastRunState: base.lastRunState || 'success',
       ...(patch.graph || base.graph ? { graph: patch.graph || base.graph } : {}),
     })
     rememberWorkflow(data.workflow)
     navigateTo('studio', data.workflow.id)
+    void refreshWorkflows()
     return data.workflow
   }
 
@@ -745,6 +737,7 @@ export default function App() {
             key={currentWorkflow?.id || currentWorkflow?.draftId || currentWorkflow?.title || 'studio-draft'}
             workflow={currentWorkflow}
             onPersistWorkflow={handlePersistWorkflow}
+            onGraphSaved={handleGraphSaved}
             onRunCompleted={() => refreshWorkflows()}
           />
         )}

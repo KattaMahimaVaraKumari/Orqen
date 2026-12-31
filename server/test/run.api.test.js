@@ -126,10 +126,14 @@ test('Run API: lifecycle, execution, filtering, validation, and execution-count 
     assert.equal(skippedSlack.status, 'skipped');
     assert.equal(skippedLinear.status, 'skipped');
 
-    // 4. Confirm workflow execution counts remain completely unchanged
+    // 4. Confirm persisted Workflow counters stay untouched while GET /workflows/:id returns live runSummary
+    const storedWorkflow = await Workflow.findById(workflowId);
+    assert.equal(storedWorkflow.executions, 42);
     const workflowCheck = await request(baseUrl, `/workflows/${workflowId}`, { cookie });
     assert.equal(workflowCheck.response.status, 200);
-    assert.equal(workflowCheck.body.workflow.executions, 42);
+    assert.equal(workflowCheck.body.workflow.executions, 2);
+    assert.equal(workflowCheck.body.workflow.lastRunState, 'succeeded');
+    assert.equal(workflowCheck.body.workflow.lastRun, nonMatchRun.startedAt);
 
     // 5. Test invalid and missing workflow IDs on start run
     const invalidWfRes = await request(baseUrl, '/workflows/not-a-valid-id/runs', {

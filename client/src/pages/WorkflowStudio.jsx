@@ -125,7 +125,7 @@ function getGraphStructureError(graph) {
   return ''
 }
 
-export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompleted }) {
+export default function WorkflowStudio({ workflow, onPersistWorkflow, onGraphSaved, onRunCompleted }) {
   const workflowId = workflow?.id
   const initialGraph = workflow?.isGeneratedDraft ? workflow.graph : null
   const [graph, setGraph] = useState(null)
@@ -331,6 +331,10 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onRunCompl
           const data = await saveWorkflowGraph(workflowId, graphToSave)
           savedGraphVersionRef.current = versionToSave
           savedGraphRef.current = data.graph
+          onGraphSaved?.(workflowId, {
+            steps: data.steps ?? data.graph?.nodes?.length,
+            updatedAt: data.updatedAt,
+          })
           if (mountedRef.current && versionToSave === graphVersionRef.current) {
             failedGraphCandidateRef.current = null
             failedGraphVersionRef.current = null

@@ -104,7 +104,7 @@ export function toStudioWorkflow(workflow) {
     steps: workflow.steps ?? 4,
     executions: workflow.executions ?? 0,
     lastRun: workflow.lastRun || 'Never',
-    lastRunState: workflow.lastRunState || 'success',
+    lastRunState: workflow.lastRunState ?? null,
   }
 }
 

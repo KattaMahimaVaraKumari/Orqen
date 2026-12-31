@@ -86,11 +86,26 @@ test('workflow graph API saves and reloads independent workflow graphs', async (
       });
       assert.equal(saved.response.status, 200);
       assert.deepEqual(saved.body.graph.nodes[0].config, graph.nodes[0].config);
+      assert.equal(saved.body.steps, graph.nodes.length);
 
       const loaded = await request(baseUrl, `/workflows/${id}/graph`, { cookie });
       assert.equal(loaded.response.status, 200);
       assert.deepEqual(loaded.body.graph, graph);
     }
+
+    const resizedGraph = structuredClone(graphOne);
+    resizedGraph.nodes.pop();
+    resizedGraph.edges = resizedGraph.edges.filter((edge) => edge.target !== 'step-4');
+    const resizedSave = await request(baseUrl, `/workflows/${workflowIds[0]}/graph`, {
+      method: 'PUT',
+      cookie,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(resizedGraph),
+    });
+    assert.equal(resizedSave.response.status, 200);
+    assert.equal(resizedSave.body.steps, 3);
+    const reloadedRecord = await Workflow.findById(workflowIds[0]);
+    assert.equal(reloadedRecord.steps, 3);
 
     assert.notDeepEqual(graphOne, graphTwo);
     const graphTemplate = structuredClone(graphOne);
