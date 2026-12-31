@@ -145,7 +145,7 @@ export async function generateWorkflowFromDescription(
 
   let graph;
   try {
-    graph = validateWorkflowGraph(generated.graph);
+    graph = validateWorkflowGraph(generated.graph, { validateReferences: true });
   } catch (error) {
     if (error instanceof GraphValidationError) {
       throw new WorkflowGenerationError(

@@ -11,6 +11,7 @@ import {
   MOCK_HANDLERS,
   SLACK_HANDLER,
 } from './mockHandlers.js';
+import { getAccessibleUpstreamNodes } from './workflowReferences.js';
 
 const OPERATORS = new Set(['equals', 'notEquals']);
 
@@ -252,6 +253,12 @@ export function executeGraph(graphInput, triggerInput = DEFAULT_TRIGGER_PAYLOAD,
   const input = cloneTriggerInput(triggerInput);
   const handlers = resolveHandlers(handlerOverrides);
   const nodesById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const upstreamIdsByNodeId = new Map(
+    graph.nodes.map((node) => [
+      node.id,
+      new Set(getAccessibleUpstreamNodes(graph, node.id).map((upstream) => upstream.id)),
+    ])
+  );
   const records = [];
   const executed = new Set();
   const context = {
@@ -263,7 +270,18 @@ export function executeGraph(graphInput, triggerInput = DEFAULT_TRIGGER_PAYLOAD,
   function walk(nodeId) {
     if (failed || executed.has(nodeId)) return;
     const node = nodesById.get(nodeId);
-    const record = executeNode(node, context, handlers);
+    const accessibleIds = upstreamIdsByNodeId.get(nodeId) || new Set();
+    const scopedSteps = {};
+    for (const [stepId, stepOutput] of Object.entries(context.steps)) {
+      if (accessibleIds.has(stepId)) {
+        scopedSteps[stepId] = stepOutput;
+      }
+    }
+    const nodeContext = {
+      trigger: context.trigger,
+      steps: scopedSteps,
+    };
+    const record = executeNode(node, nodeContext, handlers);
     records.push(record);
     executed.add(nodeId);
     if (record.status === 'succeeded' && record.output && typeof record.output === 'object') {

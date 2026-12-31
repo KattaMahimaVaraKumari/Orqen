@@ -351,7 +351,7 @@ export function createWorkflowHandlers({
 
       let graph;
       try {
-        graph = validateWorkflowGraph(req.body);
+        graph = validateWorkflowGraph(req.body, { validateReferences: true });
       } catch (err) {
         if (err instanceof GraphValidationError) {
           return fail(res, next, 400, err.message);
@@ -393,7 +393,7 @@ export function createWorkflowHandlers({
 
       if (body.graph !== undefined) {
         try {
-          updates.graph = validateWorkflowGraph(body.graph);
+          updates.graph = validateWorkflowGraph(body.graph, { validateReferences: true });
         } catch (err) {
           if (err instanceof GraphValidationError) {
             return fail(res, next, 400, err.message);

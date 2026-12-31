@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
+import { validateWorkflowReferences } from '../services/workflowReferences'
 import WorkflowHeader from '../components/WorkflowHeader'
 import EditorToolbar from '../components/EditorToolbar'
 import WorkflowCanvas from '../components/WorkflowCanvas'
@@ -122,7 +123,7 @@ function getGraphStructureError(graph) {
   if (visited.size !== graph.nodes.length) {
     return 'Every workflow node must remain reachable from the trigger.'
   }
-  return ''
+  return validateWorkflowReferences(graph)
 }
 
 export default function WorkflowStudio({ workflow, onPersistWorkflow, onGraphSaved, onRunCompleted }) {
@@ -459,14 +460,14 @@ export default function WorkflowStudio({ workflow, onPersistWorkflow, onGraphSav
       nodes: currentGraph.nodes.filter((node) => node.id !== nodeId),
       edges: currentGraph.edges.filter((edge) => edge.source !== nodeId && edge.target !== nodeId),
     }
-    if (selectedStep?.id === nodeId) {
-      invalidConfigurationRef.current = null
-      setInvalidConfiguration(null)
-      setSelectedStep(getInspectorStep(nextGraph))
-    }
 
     try {
       await handleGraphChange(nextGraph)
+      if (selectedStep?.id === nodeId) {
+        invalidConfigurationRef.current = null
+        setInvalidConfiguration(null)
+        setSelectedStep(getInspectorStep(nextGraph))
+      }
       showToast(
         workflowId
           ? `Removed "${action.label}".`

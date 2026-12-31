@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react'
 import { Check, X } from 'lucide-react'
+import {
+  getDynamicWorkflowReferences,
+  validateNodeReferences,
+} from '../services/workflowReferences'
 
 const FIELD_PATH_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/
 const BLOCKED_FIELD_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor'])
 
-function validateConfiguration(step, config) {
+function validateConfiguration(step, config, graph = null) {
   if (step.type === 'condition') {
     if (typeof config.field !== 'string' || !config.field.trim()) {
       return 'Field path is required.'
@@ -39,7 +43,10 @@ function validateConfiguration(step, config) {
       && (typeof config.detail !== 'string' || config.detail.length > 500)) {
       return 'Message must be 500 characters or fewer.'
     }
-    return ''
+    return validateNodeReferences(graph, {
+      ...step,
+      config: { ...step.config, ...config },
+    })
   }
 
   if (step.type === 'action' && step.config.handler === 'mock.linear.createIssue') {
@@ -53,7 +60,10 @@ function validateConfiguration(step, config) {
       && (typeof config.detail !== 'string' || config.detail.length > 500)) {
       return 'Description must be 500 characters or fewer.'
     }
-    return ''
+    return validateNodeReferences(graph, {
+      ...step,
+      config: { ...step.config, ...config },
+    })
   }
 
   return ''
@@ -98,7 +108,7 @@ export default function StepConfiguration({
     const nextConfig = { ...draftConfig, [field]: value }
     setDraftConfig(nextConfig)
 
-    const error = validateConfiguration(step, nextConfig)
+    const error = validateConfiguration(step, nextConfig, graph)
     setValidationError(error)
     onValidationChange?.(step.id, error)
     if (error) return
@@ -145,7 +155,7 @@ export default function StepConfiguration({
   const isSupported = isCondition || isAction
   const valueType = typeof step.config.value
 
-  const availableSteps = (graph?.nodes || []).filter((n) => n.id !== step.id)
+  const { triggerInputs, stepOutputs } = getDynamicWorkflowReferences(graph, step.id, latestRun)
 
   const stepRunNode = latestRun?.nodes?.find((n) => n.nodeId === step.id)
   const stepOutput = stepRunNode?.output
@@ -444,68 +454,65 @@ export default function StepConfiguration({
                 Click any tag below to insert into the active text field:
               </p>
 
-              <div>
-                <span className="text-[10px] font-semibold text-[#576558] block mb-1">
-                  Trigger inputs:
-                </span>
-                <div className="flex flex-wrap gap-1">
-                  {['trigger.deployment.service', 'trigger.deployment.state', 'trigger.deployment.environment'].map((path) => (
-                    <button
-                      key={path}
-                      type="button"
-                      onClick={() => insertPlaceholder(`{{${path}}}`)}
-                      title={`Click to insert {{${path}}}`}
-                      className="inline-flex max-w-full break-all text-left items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#365a43] hover:border-[#648453] hover:bg-[#f1f4ee] transition cursor-pointer"
-                    >
-                      &#123;&#123;{path}&#125;&#125;
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {triggerInputs.length === 0 && stepOutputs.length === 0 ? (
+                <p className="text-[11px] leading-relaxed text-[#747f70]">
+                  Connect this step to a trigger or upstream step to reference its outputs.
+                </p>
+              ) : null}
 
-              {availableSteps.length > 0 && (
-                <div className="space-y-2 pt-1.5 border-t border-[#e3e7df]">
+              {triggerInputs.length > 0 && (
+                <div>
+                  <span className="text-[10px] font-semibold text-[#576558] block mb-1">
+                    Trigger inputs:
+                  </span>
+                  <div className="flex flex-wrap gap-1">
+                    {triggerInputs.map((path) => (
+                      <button
+                        key={path}
+                        type="button"
+                        onClick={() => insertPlaceholder(`{{${path}}}`)}
+                        title={`Click to insert {{${path}}}`}
+                        className="inline-flex max-w-full break-all text-left items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#365a43] hover:border-[#648453] hover:bg-[#f1f4ee] transition cursor-pointer"
+                      >
+                        &#123;&#123;{path}&#125;&#125;
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {stepOutputs.length > 0 && (
+                <div className={triggerInputs.length > 0 ? 'space-y-2 pt-1.5 border-t border-[#e3e7df]' : 'space-y-2'}>
                   <span className="text-[10px] font-semibold text-[#576558] block">
                     Available step outputs:
                   </span>
                   <div className="space-y-2">
-                    {availableSteps.map((node) => {
-                      // Actual output fields produced by backend for each node type:
-                      const fields = node.type === 'condition'
-                        ? ['actual', 'matched', 'expected']
-                        : node.type === 'trigger'
-                          ? ['event', 'accepted']
-                          : node.config?.handler === 'mock.slack.notify'
-                            ? ['channel', 'delivered', 'message']
-                            : ['issueKey', 'title', 'detail']
-
-                      return (
-                        <div key={node.id} className="space-y-1">
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className="text-[#252e29] font-medium truncate max-w-[170px]" title={node.label}>
-                              {node.label}
-                            </span>
-                            <span className="text-[#747f70] font-mono text-[9px]">{node.id}</span>
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {fields.map((f) => {
-                              const tag = `{{steps.${node.id}.${f}}}`
-                              return (
-                                <button
-                                  key={f}
-                                  type="button"
-                                  onClick={() => insertPlaceholder(tag)}
-                                  title={`Click to insert ${tag}`}
-                                  className="inline-flex items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#2563eb] hover:border-[#2563eb] hover:bg-[#eef2f9] transition cursor-pointer"
-                                >
-                                  .{f}
-                                </button>
-                              )
-                            })}
-                          </div>
+                    {stepOutputs.map(({ node, fields }) => (
+                      <div key={node.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px]">
+                          <span className="text-[#252e29] font-medium truncate max-w-[170px]" title={node.label}>
+                            {node.label}
+                          </span>
+                          <span className="text-[#747f70] font-mono text-[9px]">{node.id}</span>
                         </div>
-                      )
-                    })}
+                        <div className="flex flex-wrap gap-1">
+                          {fields.map((f) => {
+                            const tag = `{{steps.${node.id}.${f}}}`
+                            return (
+                              <button
+                                key={f}
+                                type="button"
+                                onClick={() => insertPlaceholder(tag)}
+                                title={`Click to insert ${tag}`}
+                                className="inline-flex items-center rounded border border-[#e3e7df] bg-[#fdfffc] px-1.5 py-0.5 font-mono text-[10px] text-[#2563eb] hover:border-[#2563eb] hover:bg-[#eef2f9] transition cursor-pointer"
+                              >
+                                .{f}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

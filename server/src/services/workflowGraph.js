@@ -1,3 +1,5 @@
+import { validateWorkflowReferences } from './workflowReferences.js';
+
 const MAX_NODES = 50;
 const MAX_EDGES = 100;
 const MAX_COORDINATE = 10000;
@@ -225,7 +227,7 @@ function normalizeConfig(type, config, index) {
   };
 }
 
-export function validateWorkflowGraph(input) {
+export function validateWorkflowGraph(input, { validateReferences = false } = {}) {
   if (!isRecord(input)) {
     throw new GraphValidationError('graph must be an object');
   }
@@ -359,5 +361,18 @@ export function validateWorkflowGraph(input) {
     throw new GraphValidationError('every graph node must be reachable from the trigger');
   }
 
+  if (validateReferences) {
+    const referenceError = validateWorkflowReferences({ nodes, edges });
+    if (referenceError) {
+      throw new GraphValidationError(referenceError);
+    }
+  }
+
   return { nodes, edges };
 }
+
+export {
+  getAccessibleUpstreamNodes,
+  validateNodeReferences,
+  validateWorkflowReferences,
+} from './workflowReferences.js';
